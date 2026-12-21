@@ -1,0 +1,14 @@
+# Tests use PostgreSQL through DB_* environment variables or Testcontainers
+# dynamic properties. H2 is intentionally not configured.
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+logging:
+  level:
+    com.twiggy.genie: INFO
