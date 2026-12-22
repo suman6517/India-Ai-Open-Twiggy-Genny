@@ -84,6 +84,11 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
+    @ExceptionHandler(DishNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleDishNotFound(DishNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
     @ExceptionHandler(InvalidSearchParameterException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidSearchParameter(InvalidSearchParameterException ex) {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());

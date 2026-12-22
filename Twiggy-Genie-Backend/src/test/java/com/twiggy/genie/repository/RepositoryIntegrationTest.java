@@ -255,14 +255,23 @@ class RepositoryIntegrationTest {
         persistDish("RD0003", "RR0010", VegType.VEG, true, false, new BigDecimal("90.00"), NOW);
         persistDish("RD0004", "RR0011", VegType.VEG, true, true, new BigDecimal("150.00"), NOW);
 
-        assertThat(dishRepository.findByRestaurantId("RR0010", FIRST_PAGE).getTotalElements()).isEqualTo(3);
-        assertThat(dishRepository.findByRestaurantIdAndIsAvailableTrue("RR0010", FIRST_PAGE).getContent())
+        assertThat(searchDishes("RR0010", null, null, null, FIRST_PAGE).getTotalElements()).isEqualTo(3);
+        assertThat(searchDishes("RR0010", true, null, null, FIRST_PAGE).getContent())
                 .extracting(Dish::getId).containsExactly("RD0001", "RD0002");
-        assertThat(dishRepository.findByRestaurantIdAndIsAvailableTrueAndVegType("RR0010", VegType.VEG, FIRST_PAGE)
-                .getContent()).extracting(Dish::getId).containsExactly("RD0001");
-        assertThat(dishRepository.findByRestaurantIdAndIsAvailableTrueAndJainFriendlyTrue("RR0010", FIRST_PAGE)
-                .getContent()).extracting(Dish::getId).containsExactly("RD0001");
-        assertThat(dishRepository.findByRestaurantId("RR9999", FIRST_PAGE)).isEmpty();
+        assertThat(searchDishes("RR0010", true, VegType.VEG, null, FIRST_PAGE).getContent())
+                .extracting(Dish::getId).containsExactly("RD0001");
+        assertThat(searchDishes("RR0010", true, null, true, FIRST_PAGE).getContent())
+                .extracting(Dish::getId).containsExactly("RD0001");
+        assertThat(searchDishes("RR9999", null, null, null, FIRST_PAGE)).isEmpty();
+
+        assertThat(dishRepository.search(
+                "RR0010", null, null, null, null, null, null, null,
+                List.of(Allergen.DAIRY), false, List.of(Allergen.DAIRY), true,
+                FIRST_PAGE).getTotalElements()).isEqualTo(3);
+        assertThat(dishRepository.search(
+                "RR0010", null, null, null, null, null, null, null,
+                List.of(Allergen.DAIRY), true, List.of(Allergen.DAIRY), false,
+                FIRST_PAGE)).isEmpty();
 
         assertThat(jdbcTemplate.queryForObject("SELECT restaurant_id FROM dishes WHERE id = 'RD0001'", String.class))
                 .isEqualTo("RR0010");
@@ -470,6 +479,13 @@ class RepositoryIntegrationTest {
             dish.addAllergen(Allergen.DAIRY);
             entityManager.persist(dish);
         });
+    }
+
+    private Page<Dish> searchDishes(String restaurantId, Boolean available, VegType vegType,
+                                    Boolean jainFriendly, Pageable pageable) {
+        return dishRepository.search(
+                restaurantId, null, vegType, jainFriendly, null, null, null, available,
+                List.of(Allergen.DAIRY), true, List.of(Allergen.DAIRY), true, pageable);
     }
 
     private DeliveryAddress address(UUID id, AppUser user, boolean isDefault, boolean isActive) {
