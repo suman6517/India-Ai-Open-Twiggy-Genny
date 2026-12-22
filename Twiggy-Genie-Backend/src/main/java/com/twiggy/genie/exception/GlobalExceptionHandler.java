@@ -58,6 +58,16 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
+    @ExceptionHandler({InvalidRefreshTokenException.class, RefreshTokenReuseException.class})
+    public ResponseEntity<ApiErrorResponse> handleInvalidRefreshToken(RuntimeException ex) {
+        return error(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler(RefreshTokenOwnershipException.class)
+    public ResponseEntity<ApiErrorResponse> handleRefreshTokenOwnership(RefreshTokenOwnershipException ex) {
+        return error(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex) {
         log.warn("Database constraint rejected a request: {}", ex.getMostSpecificCause().getMessage());
