@@ -26,6 +26,16 @@ management:
     health:
       show-details: never
 
+twiggy:
+  security:
+    jwt:
+      # JWT_SECRET must be Base64 and decode to at least 32 bytes (256 bits).
+      # Never commit a real secret; supply it through the environment.
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:twiggy-genie}
+      access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:15m}
+      refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:7d}
+
 logging:
   level:
     root: INFO

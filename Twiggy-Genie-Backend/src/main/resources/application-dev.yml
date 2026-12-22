@@ -1,3 +1,7 @@
 logging:
   level:
     com.twiggy.genie: DEBUG
+
+# Local development must supply JWT_SECRET in the environment, for example:
+#   export JWT_SECRET="$(openssl rand -base64 48)"
+# Never commit a real signing secret.

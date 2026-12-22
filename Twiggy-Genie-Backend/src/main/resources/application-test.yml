@@ -12,3 +12,10 @@ spring:
 logging:
   level:
     com.twiggy.genie: INFO
+
+twiggy:
+  security:
+    jwt:
+      # Test-only signing material. Production must supply JWT_SECRET instead.
+      secret: dHdpZ2d5LWdlbmllLXRlc3Qtb25seS1qd3Qtc2VjcmV0LTAxMjM0NTY3ODlhYmNkZWY=
+
