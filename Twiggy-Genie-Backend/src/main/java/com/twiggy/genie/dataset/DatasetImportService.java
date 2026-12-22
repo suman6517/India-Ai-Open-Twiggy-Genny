@@ -144,8 +144,7 @@ public class DatasetImportService {
         }
         for (DishImportRow row : parsed.dishes()) {
             if (!restaurantsById.containsKey(row.restaurantId())) {
-                throw new DatasetImportException(DatasetCsvReader.DISHES_FILE + ": dish " + row.id()
-                        + " references unknown restaurant " + row.restaurantId());
+                throw unknownRestaurant(row);
             }
         }
 
@@ -207,8 +206,7 @@ public class DatasetImportService {
         knownRestaurantIds.addAll(parsed.restaurantIds());
         for (DishImportRow row : parsed.dishes()) {
             if (!knownRestaurantIds.contains(row.restaurantId())) {
-                throw new DatasetImportException(DatasetCsvReader.DISHES_FILE + ": dish " + row.id()
-                        + " references unknown restaurant " + row.restaurantId());
+                throw unknownRestaurant(row);
             }
         }
 
@@ -311,6 +309,11 @@ public class DatasetImportService {
         return value.length() <= MAX_ERROR_MESSAGE_LENGTH
                 ? value
                 : value.substring(0, MAX_ERROR_MESSAGE_LENGTH);
+    }
+
+    private static DatasetImportException unknownRestaurant(DishImportRow row) {
+        return new DatasetImportException(DatasetCsvReader.DISHES_FILE + ": dish " + row.id()
+                + " references unknown restaurant " + row.restaurantId());
     }
 
     private String datasetName(Path datasetDirectory) {

@@ -14,5 +14,9 @@ public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, UU
 
     Optional<CustomerOrder> findByIdAndUserId(UUID id, UUID userId);
 
+    /**
+     * Ops/admin lookup. Must not be exposed to customer endpoints without an
+     * ownership check.
+     */
     Page<CustomerOrder> findByStatus(OrderStatus status, Pageable pageable);
 }

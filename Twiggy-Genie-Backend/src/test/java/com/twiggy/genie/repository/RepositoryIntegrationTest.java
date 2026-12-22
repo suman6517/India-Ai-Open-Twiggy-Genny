@@ -224,19 +224,25 @@ class RepositoryIntegrationTest {
         persistRestaurant("RR0004", "RepoCityB", "North Indian", true, "4.7", NOW.plusSeconds(3));
         persistRestaurant("RR0005", "RepoCityB", "Italian", false, "4.0", NOW.plusSeconds(4));
 
-        Page<Restaurant> firstPage = restaurantRepository.findByIsOpenTrue(PageRequest.of(0, 2, Sort.by("id")));
+        Page<Restaurant> firstPage = restaurantRepository.search(
+                null, null, null, null, null, true, PageRequest.of(0, 2, Sort.by("id")));
         assertThat(firstPage.getTotalElements()).isEqualTo(3);
         assertThat(firstPage.getTotalPages()).isEqualTo(2);
         assertThat(firstPage.getContent()).extracting(Restaurant::getId).containsExactly("RR0001", "RR0002");
-        assertThat(restaurantRepository.findByIsOpenTrue(PageRequest.of(1, 2, Sort.by("id"))).getContent())
+        assertThat(restaurantRepository.search(
+                null, null, null, null, null, true, PageRequest.of(1, 2, Sort.by("id"))).getContent())
                 .extracting(Restaurant::getId).containsExactly("RR0004");
 
-        assertThat(restaurantRepository.findByCity("RepoCityA", FIRST_PAGE).getTotalElements()).isEqualTo(3);
-        assertThat(restaurantRepository.findByCityAndIsOpenTrue("RepoCityA", FIRST_PAGE).getContent())
+        assertThat(restaurantRepository.search(
+                null, "RepoCityA", null, null, null, null, FIRST_PAGE).getTotalElements()).isEqualTo(3);
+        assertThat(restaurantRepository.search(
+                null, "RepoCityA", null, null, null, true, FIRST_PAGE).getContent())
                 .extracting(Restaurant::getId).containsExactly("RR0001", "RR0002");
-        assertThat(restaurantRepository.findByCityAndCuisineAndIsOpenTrue("RepoCityA", "North Indian", FIRST_PAGE)
-                .getContent()).extracting(Restaurant::getId).containsExactly("RR0001");
-        assertThat(restaurantRepository.findByCity("UnknownCity", FIRST_PAGE)).isEmpty();
+        assertThat(restaurantRepository.search(
+                null, "RepoCityA", "North Indian", null, null, true, FIRST_PAGE).getContent())
+                .extracting(Restaurant::getId).containsExactly("RR0001");
+        assertThat(restaurantRepository.search(
+                null, "UnknownCity", null, null, null, null, FIRST_PAGE)).isEmpty();
     }
 
     @Test
@@ -389,9 +395,14 @@ class RepositoryIntegrationTest {
                 .isEqualTo(2);
         assertThat(customerOrderRepository.findByUserId(uuid(899), FIRST_PAGE)).isEmpty();
 
-        assertThat(orderItemRepository.findByOrderId(order1))
+        List<OrderItem> orderItems = orderItemRepository.findByOrderId(order1);
+        assertThat(orderItems)
                 .extracting(OrderItem::getDishNameSnapshot)
                 .containsExactlyInAnyOrder("Veg Bowl", "Veg Curry");
+        assertThat(orderItems).allSatisfy(item -> {
+            assertThat(Hibernate.isInitialized(item.getDish())).isTrue();
+            assertThat(Hibernate.isInitialized(item.getOrder())).isFalse();
+        });
         assertThat(orderItemRepository.findByOrderId(order2)).isEmpty();
 
         assertThat(orderStatusHistoryRepository.findByOrderIdOrderByChangedAtAscIdAsc(order1))

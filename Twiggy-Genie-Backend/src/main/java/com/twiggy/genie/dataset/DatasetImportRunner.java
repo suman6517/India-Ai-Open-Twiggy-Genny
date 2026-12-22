@@ -40,13 +40,8 @@ public class DatasetImportRunner implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         DatasetImportMode mode = resolveMode(modeValue);
         log.info("Starting explicit dataset import from {} in {} mode", datasetPath, mode);
-        DatasetImportSummary summary = datasetImportService.importDataset(datasetPath, mode);
-        log.info("Dataset import summary: mode={}, totalRows={}, restaurants[inserted={}, updated={}, "
-                        + "skipped={}], dishes[inserted={}, updated={}, skipped={}], allergenLinks={}, duration={}",
-                summary.mode(), summary.totalRows(),
-                summary.restaurantsInserted(), summary.restaurantsUpdated(), summary.restaurantsSkipped(),
-                summary.dishesInserted(), summary.dishesUpdated(), summary.dishesSkipped(),
-                summary.allergenLinksProcessed(), summary.duration());
+        // DatasetImportService logs the detailed summary.
+        datasetImportService.importDataset(datasetPath, mode);
     }
 
     static DatasetImportMode resolveMode(String value) {

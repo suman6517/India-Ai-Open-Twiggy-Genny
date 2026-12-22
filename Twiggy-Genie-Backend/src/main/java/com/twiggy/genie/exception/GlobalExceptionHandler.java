@@ -79,6 +79,16 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, "Resource not found");
     }
 
+    @ExceptionHandler(RestaurantNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleRestaurantNotFound(RestaurantNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidSearchParameterException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidSearchParameter(InvalidSearchParameterException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiErrorResponse> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
         return error(HttpStatus.METHOD_NOT_ALLOWED, "HTTP method not allowed");

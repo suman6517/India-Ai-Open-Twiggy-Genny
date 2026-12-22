@@ -294,6 +294,29 @@ class DatasetImportIntegrationTest {
     }
 
     @Test
+    @DisplayName("UPSERT replaces a dish's allergen set instead of keeping stale rows")
+    void upsertReplacesAllergens() {
+        Path first = writeDataset("allergen-before",
+                RESTAURANT_HEADER + RESTAURANT_ROW,
+                DISH_HEADER + "D0001,R001,Test Dish,veg,False,2,dairy;gluten,120,15,4.2\n");
+        datasetImportService.importDataset(first, DatasetImportMode.BOOTSTRAP_INSERT_ONLY);
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT allergen FROM dish_allergens WHERE dish_id = 'D0001' ORDER BY allergen",
+                String.class)).containsExactly("dairy", "gluten");
+        assertThat(dishRepository.count()).isEqualTo(1);
+
+        Path second = writeDataset("allergen-after",
+                RESTAURANT_HEADER + RESTAURANT_ROW,
+                DISH_HEADER + "D0001,R001,Test Dish,veg,False,2,dairy,120,15,4.2\n");
+        datasetImportService.importDataset(second, DatasetImportMode.EXPLICIT_SOURCE_SYNC);
+
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT allergen FROM dish_allergens WHERE dish_id = 'D0001' ORDER BY allergen",
+                String.class)).containsExactly("dairy");
+        assertThat(dishRepository.count()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("DRY_RUN previews an upsert without writing business data")
     void dryRunDoesNotWrite() {
         DatasetImportSummary summary = datasetImportService.importDataset(
