@@ -1,5 +1,6 @@
 package com.twiggy.genie.cart.service;
 
+import com.twiggy.genie.cart.CartLimits;
 import com.twiggy.genie.cart.dto.request.AddCartItemRequest;
 import com.twiggy.genie.cart.dto.request.UpdateCartItemRequest;
 import com.twiggy.genie.cart.dto.response.CartResponse;
@@ -43,8 +44,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class CartService {
 
-    private static final int MAX_ITEM_QUANTITY = 999;
-
     private final CartRepository cartRepository;
     private final CartItemRepository cartItemRepository;
     private final CartMapper cartMapper;
@@ -75,18 +74,6 @@ public class CartService {
         lockUserForCartMutation(userId);
         Cart cart = getOrCreateCartForUpdate(user);
 
-        if (cart.getRestaurant() != null
-                && !cart.getRestaurant().getId().equals(dish.getRestaurant().getId())) {
-            throw new CartBusinessException(
-                    "Cart already contains dishes from restaurant "
-                            + cart.getRestaurant().getName()
-                            + "; clear the cart before adding dishes from "
-                            + dish.getRestaurant().getName());
-        }
-        if (cart.getRestaurant() == null) {
-            cart.assignRestaurant(dish.getRestaurant());
-        }
-
         Instant now = Instant.now();
         List<CartItem> items = cartItemRepository.findByCartId(cart.getId());
         CartItem existing = findItem(items, dish.getId());
@@ -106,9 +93,9 @@ public class CartService {
             items.add(cartItemRepository.save(item));
         } else {
             long newQuantity = (long) existing.getQuantity() + request.quantity();
-            if (newQuantity > MAX_ITEM_QUANTITY) {
+            if (newQuantity > CartLimits.MAX_ITEM_QUANTITY) {
                 throw new CartBusinessException(
-                        "Quantity exceeds the maximum of " + MAX_ITEM_QUANTITY);
+                        "Quantity exceeds the maximum of " + CartLimits.MAX_ITEM_QUANTITY);
             }
             BigDecimal newSubtotal = currentSubtotal
                     .subtract(lineSubtotal(existing))
@@ -161,9 +148,6 @@ public class CartService {
             }
         }
         Instant now = Instant.now();
-        if (items.isEmpty()) {
-            cart.clearRestaurant();
-        }
         cart.touch(now);
         return cartMapper.toResponse(cart, items);
     }
@@ -177,7 +161,6 @@ public class CartService {
         }
         Cart cart = cartOptional.get();
         cartItemRepository.deleteByCartId(cart.getId());
-        cart.clearRestaurant();
         cart.touch(Instant.now());
         return cartMapper.toResponse(cart, List.of());
     }
@@ -190,12 +173,16 @@ public class CartService {
         }
         Instant now = Instant.now();
         Cart cart = new Cart(
-                UUID.randomUUID(), user, null, CartStatus.ACTIVE, now, now);
+                UUID.randomUUID(), user, CartStatus.ACTIVE, now, now);
         try {
             return cartRepository.saveAndFlush(cart);
         } catch (DataIntegrityViolationException ex) {
-            throw new CartConflictException(
-                    "Cart was modified concurrently. Please retry the request.");
+            String detail = ex.getMostSpecificCause().getMessage();
+            if (detail != null && detail.contains("uk_carts_user_id_active")) {
+                throw new CartConflictException(
+                        "Cart was modified concurrently. Please retry the request.");
+            }
+            throw ex;
         }
     }
 
@@ -205,9 +192,9 @@ public class CartService {
     }
 
     private void validateQuantity(int quantity) {
-        if (quantity > MAX_ITEM_QUANTITY) {
+        if (quantity > CartLimits.MAX_ITEM_QUANTITY) {
             throw new CartBusinessException(
-                    "Quantity exceeds the maximum of " + MAX_ITEM_QUANTITY);
+                    "Quantity exceeds the maximum of " + CartLimits.MAX_ITEM_QUANTITY);
         }
     }
 

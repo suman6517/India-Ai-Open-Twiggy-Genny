@@ -95,7 +95,9 @@ class CartIntegrationTest {
         mockMvc.perform(authedGet(CART_URL))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.data.items.length()").value(0))
+                .andExpect(jsonPath("$.data.id").doesNotExist())
+                .andExpect(jsonPath("$.data.restaurantGroups.length()").value(0))
+                .andExpect(jsonPath("$.data.totalRestaurants").value(0))
                 .andExpect(jsonPath("$.data.subtotal").value(0.00))
                 .andExpect(jsonPath("$.data.totalItems").value(0));
 
@@ -107,21 +109,21 @@ class CartIntegrationTest {
     void addsAndIncreasesQuantity() throws Exception {
         JsonNode first = addItemSuccess("D0001", 2);
         assertThat(first.get("id").asString()).isNotBlank();
-        assertThat(first.get("restaurantId").asString()).isEqualTo("R001");
-        assertThat(first.get("restaurantName").asString()).isEqualTo("Alpha Kitchen");
-        assertThat(first.get("items").size()).isEqualTo(1);
-        assertThat(first.get("items").get(0).get("quantity").asInt()).isEqualTo(2);
-        assertThat(first.get("items").get(0).get("unitPrice").decimalValue())
+        assertThat(first.get("restaurantGroups").get(0).get("restaurantId").asString()).isEqualTo("R001");
+        assertThat(first.get("restaurantGroups").get(0).get("restaurantName").asString()).isEqualTo("Alpha Kitchen");
+        assertThat(first.get("restaurantGroups").get(0).get("items").size()).isEqualTo(1);
+        assertThat(first.get("restaurantGroups").get(0).get("items").get(0).get("quantity").asInt()).isEqualTo(2);
+        assertThat(first.get("restaurantGroups").get(0).get("items").get(0).get("unitPrice").decimalValue())
                 .isEqualByComparingTo("250.00");
-        assertThat(first.get("items").get(0).get("subtotal").decimalValue())
+        assertThat(first.get("restaurantGroups").get(0).get("items").get(0).get("subtotal").decimalValue())
                 .isEqualByComparingTo("500.00");
         assertThat(first.get("subtotal").decimalValue()).isEqualByComparingTo("500.00");
         assertThat(first.get("totalItems").asLong()).isEqualTo(2);
 
         JsonNode second = addItemSuccess("D0001", 1);
-        assertThat(second.get("items").size()).isEqualTo(1);
-        assertThat(second.get("items").get(0).get("quantity").asInt()).isEqualTo(3);
-        assertThat(second.get("items").get(0).get("subtotal").decimalValue())
+        assertThat(second.get("restaurantGroups").get(0).get("items").size()).isEqualTo(1);
+        assertThat(second.get("restaurantGroups").get(0).get("items").get(0).get("quantity").asInt()).isEqualTo(3);
+        assertThat(second.get("restaurantGroups").get(0).get("items").get(0).get("subtotal").decimalValue())
                 .isEqualByComparingTo("750.00");
         assertThat(second.get("totalItems").asLong()).isEqualTo(3);
         assertThat(cartItemCount()).isEqualTo(1L);
@@ -129,40 +131,67 @@ class CartIntegrationTest {
         mockMvc.perform(authedGet(CART_URL))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(second.get("id").asString()))
-                .andExpect(jsonPath("$.data.restaurantId").value("R001"))
-                .andExpect(jsonPath("$.data.restaurantName").value("Alpha Kitchen"))
-                .andExpect(jsonPath("$.data.items[0].quantity").value(3))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].restaurantId").value("R001"))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].restaurantName").value("Alpha Kitchen"))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].items[0].quantity").value(3))
                 .andExpect(jsonPath("$.data.subtotal").value(750.00))
-                .andExpect(jsonPath("$.data.totalItems").value(3));
+                .andExpect(jsonPath("$.data.totalItems").value(3))
+                .andExpect(jsonPath("$.data.totalRestaurants").value(1));
     }
 
     @Test
-    @DisplayName("Calculates multi-item subtotal and total item count")
-    void calculatesMultiItemTotals() throws Exception {
+    @DisplayName("Groups items by restaurant and calculates separate and combined subtotals")
+    void calculatesMultiRestaurantTotals() throws Exception {
+        // Insert R004 first to prove groups are sorted by restaurant ID, not
+        // by insertion order.
+        addItemSuccess("D0009", 1);
         addItemSuccess("D0001", 2);
-        JsonNode cart = addItemSuccess("D0002", 1);
+        addItemSuccess("D0002", 1);
+        JsonNode cart = addItemSuccess("D0004", 1);
 
-        assertThat(cart.get("items").size()).isEqualTo(2);
-        assertThat(cart.get("subtotal").decimalValue()).isEqualByComparingTo("850.00");
-        assertThat(cart.get("totalItems").asLong()).isEqualTo(3);
+        assertThat(cart.get("restaurantGroups").size()).isEqualTo(3);
+        assertThat(cart.get("restaurantGroups").get(0).get("restaurantId").asString())
+                .isEqualTo("R001");
+        assertThat(cart.get("restaurantGroups").get(0).get("items").size()).isEqualTo(2);
+        assertThat(cart.get("restaurantGroups").get(0).get("restaurantSubtotal").decimalValue())
+                .isEqualByComparingTo("850.00");
+        assertThat(cart.get("restaurantGroups").get(1).get("restaurantId").asString())
+                .isEqualTo("R002");
+        assertThat(cart.get("restaurantGroups").get(1).get("restaurantSubtotal").decimalValue())
+                .isEqualByComparingTo("450.00");
+        assertThat(cart.get("restaurantGroups").get(2).get("restaurantId").asString())
+                .isEqualTo("R004");
+        assertThat(cart.get("restaurantGroups").get(2).get("restaurantSubtotal").decimalValue())
+                .isEqualByComparingTo("100.00");
+        assertThat(cart.get("subtotal").decimalValue()).isEqualByComparingTo("1400.00");
+        assertThat(cart.get("totalItems").asLong()).isEqualTo(5);
+        assertThat(cart.get("totalRestaurants").asInt()).isEqualTo(3);
+
+        mockMvc.perform(authedGet(CART_URL))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.restaurantGroups.length()").value(3))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].restaurantId").value("R001"))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].items.length()").value(2))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].restaurantSubtotal").value(850.00))
+                .andExpect(jsonPath("$.data.subtotal").value(1400.00));
     }
 
     @Test
     @DisplayName("Updates quantity and removes an item")
     void updatesAndRemovesItem() throws Exception {
         JsonNode cart = addItemSuccess("D0001", 1);
-        String itemId = cart.get("items").get(0).get("itemId").asString();
+        String itemId = cart.get("restaurantGroups").get(0).get("items").get(0).get("itemId").asString();
 
         mockMvc.perform(authedPut(ITEMS_URL + "/" + itemId, Map.of("quantity", 4)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[0].quantity").value(4))
-                .andExpect(jsonPath("$.data.items[0].subtotal").value(1000.00))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].items[0].quantity").value(4))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].items[0].subtotal").value(1000.00))
                 .andExpect(jsonPath("$.data.subtotal").value(1000.00));
 
         mockMvc.perform(authedDelete(ITEMS_URL + "/" + itemId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items.length()").value(0))
-                .andExpect(jsonPath("$.data.restaurantId").doesNotExist())
+                .andExpect(jsonPath("$.data.restaurantGroups.length()").value(0))
+                .andExpect(jsonPath("$.data.totalRestaurants").value(0))
                 .andExpect(jsonPath("$.data.subtotal").value(0.00))
                 .andExpect(jsonPath("$.data.totalItems").value(0));
 
@@ -178,14 +207,15 @@ class CartIntegrationTest {
     @DisplayName("Clears the active cart but keeps it ACTIVE")
     void clearsCart() throws Exception {
         addItemSuccess("D0001", 1);
-        addItemSuccess("D0002", 1);
+        addItemSuccess("D0004", 1);
         String cartId = jdbcTemplate.queryForObject("SELECT id FROM carts", UUID.class).toString();
 
         mockMvc.perform(authedDelete(CART_URL))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(cartId))
                 .andExpect(jsonPath("$.data.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.data.items.length()").value(0))
+                .andExpect(jsonPath("$.data.restaurantGroups.length()").value(0))
+                .andExpect(jsonPath("$.data.totalRestaurants").value(0))
                 .andExpect(jsonPath("$.data.subtotal").value(0.00));
 
         assertThat(cartItemCount()).isZero();
@@ -194,18 +224,33 @@ class CartIntegrationTest {
     }
 
     @Test
-    @DisplayName("Rejects dishes from another restaurant without clearing the cart")
-    void rejectsDifferentRestaurant() throws Exception {
+    @DisplayName("Allows dishes from multiple restaurants in one cart")
+    void allowsMultipleRestaurants() throws Exception {
         addItemSuccess("D0001", 1);
+        addItemSuccess("D0004", 1);
+        JsonNode cart = addItemSuccess("D0009", 1);
 
-        mockMvc.perform(authedPost(ITEMS_URL, Map.of("dishId", "D0004", "quantity", 1)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message")
-                        .value(org.hamcrest.Matchers.containsString("restaurant")));
+        assertThat(cart.get("restaurantGroups").size()).isEqualTo(3);
+        assertThat(cart.get("subtotal").decimalValue()).isEqualByComparingTo("800.00");
+        assertThat(cart.get("totalRestaurants").asInt()).isEqualTo(3);
+        assertThat(cartItemCount()).isEqualTo(3L);
+        assertThat(cartCount()).isEqualTo(1L);
+    }
 
-        assertThat(jdbcTemplate.queryForObject("SELECT restaurant_id FROM carts", String.class))
-                .isEqualTo("R001");
-        assertThat(cartItemCount()).isEqualTo(1L);
+    @Test
+    @DisplayName("Removing a restaurant's last item removes only that group")
+    void removingRestaurantGroupDoesNotAffectOthers() throws Exception {
+        JsonNode cart = addItemSuccess("D0001", 1);
+        String itemId = cart.get("restaurantGroups").get(0).get("items").get(0)
+                .get("itemId").asString();
+        addItemSuccess("D0004", 1);
+
+        mockMvc.perform(authedDelete(ITEMS_URL + "/" + itemId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.restaurantGroups.length()").value(1))
+                .andExpect(jsonPath("$.data.restaurantGroups[0].restaurantId").value("R002"))
+                .andExpect(jsonPath("$.data.subtotal").value(450.00))
+                .andExpect(jsonPath("$.data.totalRestaurants").value(1));
     }
 
     @Test
@@ -235,7 +280,7 @@ class CartIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         JsonNode cart = addItemSuccess("D0001", 1);
-        String itemId = cart.get("items").get(0).get("itemId").asString();
+        String itemId = cart.get("restaurantGroups").get(0).get("items").get(0).get("itemId").asString();
         mockMvc.perform(authedPut(ITEMS_URL + "/" + itemId, Map.of("quantity", 0)))
                 .andExpect(status().isBadRequest());
         assertThat(cartItemQuantity("D0001")).isEqualTo(1);
@@ -325,17 +370,32 @@ class CartIntegrationTest {
                 "UPDATE user_profiles SET budget_limit = 1000.00 WHERE user_id = ?",
                 session.userId());
         JsonNode cart = addItemSuccess("D0001", 1);
-        assertThat(cart.get("items").get(0).get("quantity").asInt()).isEqualTo(2);
-        assertThat(cart.get("items").get(0).get("unitPrice").decimalValue())
+        assertThat(cart.get("restaurantGroups").get(0).get("items").get(0).get("quantity").asInt()).isEqualTo(2);
+        assertThat(cart.get("restaurantGroups").get(0).get("items").get(0).get("unitPrice").decimalValue())
                 .isEqualByComparingTo("400.00");
         assertThat(cart.get("subtotal").decimalValue()).isEqualByComparingTo("800.00");
+    }
+
+    @Test
+    @DisplayName("Budget applies to the combined subtotal across restaurant groups")
+    void budgetAppliesAcrossRestaurants() throws Exception {
+        jdbcTemplate.update(
+                "UPDATE user_profiles SET budget_limit = 500.00 WHERE user_id = ?",
+                session.userId());
+        addItemSuccess("D0001", 1);
+
+        mockMvc.perform(authedPost(ITEMS_URL, Map.of("dishId", "D0004", "quantity", 1)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value(org.hamcrest.Matchers.containsString("budget")));
+        assertThat(cartItemCount()).isEqualTo(1L);
     }
 
     @Test
     @DisplayName("A customer cannot read or mutate another customer's cart item")
     void crossCustomerAccess() throws Exception {
         JsonNode cart = addItemSuccess("D0001", 1);
-        String itemId = cart.get("items").get(0).get("itemId").asString();
+        String itemId = cart.get("restaurantGroups").get(0).get("items").get(0).get("itemId").asString();
         Session other = IntegrationTestSupport.registerAndLogin(
                 mockMvc, objectMapper, "other-cart@example.com");
         addItemSuccess(other, "D0004", 1);
@@ -354,7 +414,7 @@ class CartIntegrationTest {
         mockMvc.perform(get(CART_URL)
                         .header(HttpHeaders.AUTHORIZATION, other.bearer()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items.length()").value(0));
+                .andExpect(jsonPath("$.data.restaurantGroups.length()").value(0));
 
         assertThat(cartItemQuantity("D0001")).isEqualTo(1);
     }
@@ -482,9 +542,11 @@ class CartIntegrationTest {
             Restaurant alpha = restaurant("R001", "Alpha Kitchen", true);
             Restaurant beta = restaurant("R002", "Beta Kitchen", true);
             Restaurant closed = restaurant("R003", "Closed Kitchen", false);
+            Restaurant gamma = restaurant("R004", "Gamma Cafe", true);
             entityManager.persist(alpha);
             entityManager.persist(beta);
             entityManager.persist(closed);
+            entityManager.persist(gamma);
 
             entityManager.persist(dish("D0001", alpha, "Paneer Tikka", VegType.VEG,
                     true, (short) 2, "250.00", true, Allergen.DAIRY));
@@ -502,6 +564,8 @@ class CartIntegrationTest {
                     false, (short) 2, "180.00", true, Allergen.GLUTEN));
             entityManager.persist(dish("D0008", alpha, "Mystery Dish", VegType.VEG,
                     false, (short) 2, "120.00", true));
+            entityManager.persist(dish("D0009", gamma, "Gamma Salad", VegType.VEG,
+                    true, (short) 1, "100.00", true));
         });
     }
 

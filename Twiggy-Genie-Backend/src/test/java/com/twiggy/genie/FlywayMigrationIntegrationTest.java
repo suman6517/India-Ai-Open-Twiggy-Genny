@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -53,12 +56,100 @@ class FlywayMigrationIntegrationTest {
                 "SELECT version::int FROM flyway_schema_history WHERE success = true ORDER BY installed_rank",
                 Integer.class);
 
-        assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7);
+        assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7, 8);
 
         List<Boolean> successes = jdbcTemplate.queryForList(
                 "SELECT success FROM flyway_schema_history WHERE version IS NOT NULL",
                 Boolean.class);
         assertThat(successes).isNotEmpty().doesNotContain(false);
+    }
+
+    @Test
+    @DisplayName("V8 preserves existing cart rows and items while removing the single restaurant column")
+    void v8PreservesExistingCartData() {
+        String dbName = "migration_v8_" + UUID.randomUUID().toString().replace("-", "");
+        jdbcTemplate.execute("CREATE DATABASE " + dbName);
+
+        String baseUrl = postgres.getJdbcUrl();
+        int slash = baseUrl.lastIndexOf('/');
+        int query = baseUrl.indexOf('?', slash);
+        String migrationUrl = baseUrl.substring(0, slash + 1) + dbName
+                + (query >= 0 ? baseUrl.substring(query) : "");
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                migrationUrl, postgres.getUsername(), postgres.getPassword());
+
+        Flyway.configure()
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .target(MigrationVersion.fromVersion("7"))
+                .load()
+                .migrate();
+        JdbcTemplate migrationJdbc = new JdbcTemplate(dataSource);
+
+        UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000901");
+        UUID cartId = UUID.fromString("00000000-0000-0000-0000-000000000902");
+        UUID cartItemId = UUID.fromString("00000000-0000-0000-0000-000000000903");
+        migrationJdbc.update("""
+                INSERT INTO app_users (id, email, password_hash, display_name, phone,
+                    status, email_verified, created_at, updated_at)
+                VALUES (?, 'migration-user@example.com', 'hash', 'Migration User', '9111111111',
+                    'ACTIVE', false, NOW(), NOW())
+                """, userId);
+        migrationJdbc.update("""
+                INSERT INTO restaurants (id, name, city, cuisine, description, lat, lng, rating,
+                    open_hours, open_time, close_time, closes_next_day, is_open, price_band,
+                    created_at, updated_at)
+                VALUES ('R9001', 'Migration Restaurant', 'Bengaluru', 'Indian', 'Desc',
+                    12.971599, 77.594566, 4.2, '10:00-22:00', '10:00', '22:00', false, true, 2,
+                    NOW(), NOW())
+                """);
+        migrationJdbc.update("""
+                INSERT INTO dishes (id, restaurant_id, name, veg_type, jain_friendly,
+                    spice_level, price, prep_minutes, rating, is_available, created_at, updated_at)
+                VALUES ('D9001', 'R9001', 'Migration Dish', 'veg', false, 2, 199.00,
+                    15, 4.0, true, NOW(), NOW())
+                """);
+        migrationJdbc.update("""
+                INSERT INTO carts (id, user_id, restaurant_id, status, version, created_at, updated_at)
+                VALUES (?, ?, 'R9001', 'ACTIVE', 0, NOW(), NOW())
+                """, cartId, userId);
+        migrationJdbc.update("""
+                INSERT INTO cart_items (id, cart_id, dish_id, quantity, unit_price_snapshot,
+                    created_at, updated_at)
+                VALUES (?, ?, 'D9001', 2, 199.00, NOW(), NOW())
+                """, cartItemId, cartId);
+
+        Flyway.configure()
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT COUNT(*) FROM carts WHERE id = ?", Long.class, cartId)).isEqualTo(1);
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT status FROM carts WHERE id = ?", String.class, cartId)).isEqualTo("ACTIVE");
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT version FROM carts WHERE id = ?", Long.class, cartId)).isZero();
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT COUNT(*) FROM cart_items WHERE id = ?", Long.class, cartItemId)).isEqualTo(1);
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT dish_id FROM cart_items WHERE id = ?", String.class, cartItemId))
+                .isEqualTo("D9001");
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT quantity FROM cart_items WHERE id = ?", Integer.class, cartItemId))
+                .isEqualTo(2);
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT unit_price_snapshot FROM cart_items WHERE id = ?",
+                BigDecimal.class, cartItemId)).isEqualByComparingTo("199.00");
+        assertThat(migrationJdbc.queryForList("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'carts'
+                """, String.class)).doesNotContain("restaurant_id");
+        assertThat(migrationJdbc.queryForList("""
+                SELECT constraint_name FROM information_schema.table_constraints
+                WHERE table_schema = 'public' AND table_name = 'carts'
+                """, String.class)).doesNotContain("fk_carts_restaurant_id__restaurants_id");
     }
 
     @Test
@@ -158,7 +249,6 @@ class FlywayMigrationIntegrationTest {
                 "fk_dishes_restaurant_id__restaurants_id",
                 "fk_dish_allergens_dish_id__dishes_id",
                 "fk_carts_user_id__app_users_id",
-                "fk_carts_restaurant_id__restaurants_id",
                 "fk_cart_items_cart_id__carts_id",
                 "fk_cart_items_dish_id__dishes_id",
                 "fk_customer_orders_user_id__app_users_id",
@@ -213,9 +303,9 @@ class FlywayMigrationIntegrationTest {
 
         insertUser(userId, "cart-user@example.com", "Cart User", "9000000001");
 
-        insertCart(cartOneId, userId, null, "ACTIVE", 0L);
+        insertCart(cartOneId, userId, "ACTIVE", 0L);
 
-        assertThatThrownBy(() -> insertCart(cartTwoId, userId, null, "ACTIVE", 0L))
+        assertThatThrownBy(() -> insertCart(cartTwoId, userId, "ACTIVE", 0L))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
         Integer activeCartCount = jdbcTemplate.queryForObject(
@@ -237,7 +327,7 @@ class FlywayMigrationIntegrationTest {
         insertUser(userId, "cascade-user@example.com", "Cascade User", "9000000002");
         insertRestaurant(restaurantId, "Cascade Restaurant");
         insertDish(dishId, restaurantId, "Cascade Dish");
-        insertCart(cartId, userId, restaurantId, "ACTIVE", 0L);
+        insertCart(cartId, userId, "ACTIVE", 0L);
         insertCartItem(cartItemId, cartId, dishId, 2, new BigDecimal("199.00"));
 
         int deletedCarts = jdbcTemplate.update("DELETE FROM carts WHERE id = ?", cartId);
@@ -311,15 +401,14 @@ class FlywayMigrationIntegrationTest {
                 name);
     }
 
-    private void insertCart(UUID id, UUID userId, String restaurantId, String status, long version) {
+    private void insertCart(UUID id, UUID userId, String status, long version) {
         jdbcTemplate.update(
                 """
-                INSERT INTO carts (id, user_id, restaurant_id, status, version, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, NOW(), NOW())
+                INSERT INTO carts (id, user_id, status, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, NOW(), NOW())
                 """,
                 id,
                 userId,
-                restaurantId,
                 status,
                 version);
     }

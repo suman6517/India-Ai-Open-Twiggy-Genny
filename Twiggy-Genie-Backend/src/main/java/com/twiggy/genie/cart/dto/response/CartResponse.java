@@ -7,10 +7,9 @@ import java.util.UUID;
 
 public record CartResponse(
         UUID id,
-        String restaurantId,
-        String restaurantName,
         CartStatus status,
-        List<CartItemResponse> items,
+        List<RestaurantCartGroupResponse> restaurantGroups,
         BigDecimal subtotal,
-        long totalItems) {
+        long totalItems,
+        int totalRestaurants) {
 }

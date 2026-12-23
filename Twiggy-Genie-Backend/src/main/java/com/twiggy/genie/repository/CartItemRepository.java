@@ -12,7 +12,8 @@ public interface CartItemRepository extends JpaRepository<CartItem, UUID> {
 
     @Query("""
             select ci from CartItem ci
-            join fetch ci.dish
+            join fetch ci.dish d
+            join fetch d.restaurant
             where ci.cart.id = :cartId
             order by ci.createdAt asc, ci.id asc
             """)
@@ -20,7 +21,8 @@ public interface CartItemRepository extends JpaRepository<CartItem, UUID> {
 
     @Query("""
             select ci from CartItem ci
-            join fetch ci.dish
+            join fetch ci.dish d
+            join fetch d.restaurant
             where ci.cart.id = :cartId and ci.dish.id = :dishId
             """)
     Optional<CartItem> findByCartIdAndDishId(@Param("cartId") UUID cartId, @Param("dishId") String dishId);

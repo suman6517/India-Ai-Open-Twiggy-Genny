@@ -226,7 +226,7 @@ class EntityMappingIntegrationTest {
             dish.addAllergen(Allergen.EGG);
             entityManager.persist(dish);
 
-            Cart cart = new Cart(cartId, user, restaurant, CartStatus.ACTIVE, now, now);
+            Cart cart = new Cart(cartId, user, CartStatus.ACTIVE, now, now);
             entityManager.persist(cart);
             CartItem cartItem = new CartItem(cartItemId, cart, dish, 2, new BigDecimal("300.00"), now, now);
             entityManager.persist(cartItem);
@@ -292,7 +292,7 @@ class EntityMappingIntegrationTest {
 
         transactionTemplate.executeWithoutResult(status -> {
             AppUser user = persistUser(userId, "cart-version@example.com", "Cart Version User", "9999999995", now);
-            Cart cart = new Cart(cartId, user, null, CartStatus.ACTIVE, now, now);
+            Cart cart = new Cart(cartId, user, CartStatus.ACTIVE, now, now);
             entityManager.persist(cart);
             entityManager.flush();
             entityManager.clear();

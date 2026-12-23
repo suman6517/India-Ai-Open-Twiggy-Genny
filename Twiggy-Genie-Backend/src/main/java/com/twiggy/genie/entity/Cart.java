@@ -32,10 +32,6 @@ public class Cart {
     @JoinColumn(name = "user_id", nullable = false)
     private AppUser user;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "restaurant_id")
-    private Restaurant restaurant;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private CartStatus status;
@@ -52,13 +48,11 @@ public class Cart {
 
     public Cart(UUID id,
                 AppUser user,
-                Restaurant restaurant,
                 CartStatus status,
                 Instant createdAt,
                 Instant updatedAt) {
         this.id = id;
         this.user = user;
-        this.restaurant = restaurant;
         this.status = status;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
@@ -70,14 +64,6 @@ public class Cart {
         EntityLifecycleValidator.requireNonNull(user, "Cart", "user");
         EntityLifecycleValidator.requireNonNull(status, "Cart", "status");
         EntityLifecycleValidator.requireTimestamps(createdAt, updatedAt, "Cart");
-    }
-
-    public void assignRestaurant(Restaurant restaurant) {
-        this.restaurant = restaurant;
-    }
-
-    public void clearRestaurant() {
-        this.restaurant = null;
     }
 
     public void touch(Instant updatedAt) {

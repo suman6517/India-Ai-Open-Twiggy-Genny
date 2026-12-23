@@ -286,18 +286,16 @@ class RepositoryIntegrationTest {
         UUID user2 = uuid(62);
         persistUser(user1, "repo-user-6@example.com", "9000000006", NOW);
         persistUser(user2, "repo-user-62@example.com", "9000000062", NOW);
-        persistRestaurant("RR0060", "RepoCityCart", "North Indian", true, "4.5", NOW);
 
         UUID activeCartId = uuid(61);
         transactionTemplate.executeWithoutResult(status -> {
             AppUser first = entityManager.find(AppUser.class, user1);
             AppUser second = entityManager.find(AppUser.class, user2);
-            Restaurant restaurant = entityManager.find(Restaurant.class, "RR0060");
-            entityManager.persist(new Cart(activeCartId, first, restaurant, CartStatus.ACTIVE, NOW, NOW));
-            entityManager.persist(new Cart(uuid(63), first, restaurant, CartStatus.CHECKED_OUT, NOW, NOW));
-            entityManager.persist(new Cart(uuid(65), first, restaurant, CartStatus.CHECKED_OUT,
+            entityManager.persist(new Cart(activeCartId, first, CartStatus.ACTIVE, NOW, NOW));
+            entityManager.persist(new Cart(uuid(63), first, CartStatus.CHECKED_OUT, NOW, NOW));
+            entityManager.persist(new Cart(uuid(65), first, CartStatus.CHECKED_OUT,
                     NOW.plusSeconds(10), NOW.plusSeconds(10)));
-            entityManager.persist(new Cart(uuid(64), second, restaurant, CartStatus.ACTIVE, NOW, NOW));
+            entityManager.persist(new Cart(uuid(64), second, CartStatus.ACTIVE, NOW, NOW));
         });
 
         assertThat(cartRepository.findFirstByUserIdAndStatusOrderByCreatedAtDescIdDesc(user1, CartStatus.ACTIVE))
@@ -333,9 +331,8 @@ class RepositoryIntegrationTest {
         UUID otherCartId = uuid(72);
         transactionTemplate.executeWithoutResult(status -> {
             AppUser user = entityManager.find(AppUser.class, userId);
-            Restaurant restaurant = entityManager.find(Restaurant.class, "RR0070");
-            Cart cart = new Cart(cartId, user, restaurant, CartStatus.ACTIVE, NOW, NOW);
-            Cart otherCart = new Cart(otherCartId, user, restaurant, CartStatus.CHECKED_OUT, NOW, NOW);
+            Cart cart = new Cart(cartId, user, CartStatus.ACTIVE, NOW, NOW);
+            Cart otherCart = new Cart(otherCartId, user, CartStatus.CHECKED_OUT, NOW, NOW);
             entityManager.persist(cart);
             entityManager.persist(otherCart);
             Dish dish1 = entityManager.find(Dish.class, "RD0071");
@@ -349,6 +346,7 @@ class RepositoryIntegrationTest {
         assertThat(items).hasSize(2);
         assertThat(items).allSatisfy(item -> {
             assertThat(Hibernate.isInitialized(item.getDish())).isTrue();
+            assertThat(Hibernate.isInitialized(item.getDish().getRestaurant())).isTrue();
             assertThat(Hibernate.isInitialized(item.getCart())).isFalse();
         });
         assertThat(items).extracting(item -> item.getDish().getId()).containsExactlyInAnyOrder("RD0071", "RD0072");
