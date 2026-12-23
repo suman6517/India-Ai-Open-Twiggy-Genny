@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -24,6 +25,7 @@ import com.twiggy.genie.exception.CheckoutConflictException;
 import com.twiggy.genie.payment.RazorpayClient;
 import com.twiggy.genie.payment.RazorpayClient.RazorpayOrder;
 import com.twiggy.genie.payment.RazorpayClient.RazorpayPayment;
+import com.twiggy.genie.payment.RazorpayClient.RazorpayRefund;
 import com.twiggy.genie.enums.VegType;
 import com.twiggy.genie.order.dto.response.CheckoutDetailResponse;
 import com.twiggy.genie.repository.AppUserRepository;
@@ -130,6 +132,14 @@ class CheckoutOrderIntegrationTest {
         otherSession = IntegrationTestSupport.registerAndLogin(
                 mockMvc, objectMapper, "other-checkout@example.com");
         otherAddressId = createAddress(otherSession.userId(), "99 Other Road");
+        doAnswer(invocation -> new RazorpayRefund(
+                "rfnd_test_" + UUID.randomUUID(),
+                invocation.getArgument(0),
+                ((Number) invocation.getArgument(1)).longValue(),
+                "INR",
+                "pending"))
+                .when(razorpayClient)
+                .createRefund(anyString(), anyLong(), anyString(), anyString());
     }
 
     @Test
@@ -515,9 +525,10 @@ class CheckoutOrderIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Changed mind\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
-                .andExpect(jsonPath("$.data.cancelledAt").isNotEmpty())
-                .andExpect(jsonPath("$.data.statusHistory.length()").value(2));
+                .andExpect(jsonPath("$.data.order.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.order.cancelledAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.order.statusHistory.length()").value(2))
+                .andExpect(jsonPath("$.data.refund.status").value("PENDING"));
 
         mockMvc.perform(post("/api/v1/orders/" + firstOrder + "/cancel")
                         .header(HttpHeaders.AUTHORIZATION, session.bearer())

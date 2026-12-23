@@ -9,6 +9,9 @@ import com.twiggy.genie.order.dto.response.CheckoutDetailResponse;
 import com.twiggy.genie.order.dto.response.OrderDetailResponse;
 import com.twiggy.genie.order.dto.response.OrderHistoryResponse;
 import com.twiggy.genie.order.service.OrderService;
+import com.twiggy.genie.refund.dto.response.CheckoutCancellationResponse;
+import com.twiggy.genie.refund.dto.response.OrderCancellationResponse;
+import com.twiggy.genie.refund.service.RefundService;
 import com.twiggy.genie.security.CurrentUserService;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -29,6 +32,7 @@ public class OrderController {
 
     private final OrderService orderService;
     private final CheckoutService checkoutService;
+    private final RefundService refundService;
     private final CurrentUserService currentUserService;
 
     @GetMapping("/orders")
@@ -56,11 +60,22 @@ public class OrderController {
     }
 
     @PostMapping("/orders/{orderId}/cancel")
-    public ResponseEntity<ApiResponse<OrderDetailResponse>> cancel(
+    public ResponseEntity<ApiResponse<OrderCancellationResponse>> cancel(
             @PathVariable UUID orderId,
             @Valid @RequestBody CancelOrderRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
                 "Order cancelled successfully",
-                orderService.cancel(currentUserService.requireUserId(), orderId, request)));
+                refundService.cancelOrder(
+                        currentUserService.requireUserId(), orderId, request)));
+    }
+
+    @PostMapping("/checkouts/{checkoutId}/cancel")
+    public ResponseEntity<ApiResponse<CheckoutCancellationResponse>> cancelCheckout(
+            @PathVariable UUID checkoutId,
+            @Valid @RequestBody CancelOrderRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Checkout cancelled successfully",
+                refundService.cancelCheckout(
+                        currentUserService.requireUserId(), checkoutId, request)));
     }
 }

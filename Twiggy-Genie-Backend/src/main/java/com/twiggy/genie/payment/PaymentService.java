@@ -46,7 +46,7 @@ public class PaymentService {
 
     private static final List<PaymentStatus> ACTIVE_STATUSES =
             List.of(PaymentStatus.PENDING, PaymentStatus.PAID);
-    private static final Duration PAYMENT_TIMEOUT = Duration.ofMinutes(15);
+    static final Duration PAYMENT_TIMEOUT = Duration.ofMinutes(15);
 
     private final PaymentAttemptRepository paymentAttemptRepository;
     private final CheckoutGroupRepository checkoutGroupRepository;

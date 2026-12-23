@@ -106,29 +106,6 @@ public class OrderService {
         return toDetail(order);
     }
 
-    @Transactional
-    public OrderDetailResponse cancel(UUID userId, UUID orderId, CancelOrderRequest request) {
-        CustomerOrder order = customerOrderRepository
-                .findByIdAndUserIdForUpdate(orderId, userId)
-                .orElseThrow(OrderNotFoundException::new);
-        OrderStatusPolicy.requireCustomerCancel(order.getStatus());
-
-        OrderStatus previousStatus = order.getStatus();
-        String reason = request.reason() == null ? "Cancelled by customer" : request.reason();
-        Instant now = Instant.now();
-        order.cancel(reason, now);
-        orderStatusHistoryRepository.save(new OrderStatusHistory(
-                UUID.randomUUID(),
-                order,
-                previousStatus,
-                OrderStatus.CANCELLED,
-                OrderActorType.CUSTOMER,
-                order.getUser(),
-                reason,
-                now));
-        return toDetail(order);
-    }
-
     private OrderDetailResponse toDetail(CustomerOrder order) {
         return orderMapper.toDetail(
                 order,

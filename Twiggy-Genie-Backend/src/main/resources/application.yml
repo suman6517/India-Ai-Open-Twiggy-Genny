@@ -39,6 +39,11 @@ twiggy:
     delivery-fee-per-restaurant: ${DELIVERY_FEE_PER_RESTAURANT:40.00}
     tax-rate: ${TAX_RATE:0.05}
     currency: ${CURRENCY:INR}
+  payments:
+    expiry:
+      interval-ms: ${PAYMENT_EXPIRY_INTERVAL_MS:60000}
+      initial-delay-ms: ${PAYMENT_EXPIRY_INITIAL_DELAY_MS:60000}
+      batch-size: ${PAYMENT_EXPIRY_BATCH_SIZE:100}
 
 razorpay:
   key-id: ${RAZORPAY_KEY_ID:}

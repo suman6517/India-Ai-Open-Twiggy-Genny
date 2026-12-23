@@ -24,7 +24,7 @@ public final class IntegrationTestSupport {
                 user_allergens, user_roles, user_profiles, delivery_addresses,
                 refresh_tokens, refresh_token_families, dataset_import_runs, app_users,
                 checkout_group_item_allergens, checkout_group_items, payment_attempts,
-                payment_webhook_events, checkout_groups
+                payment_webhook_events, checkout_groups, refunds
             CASCADE
             """;
 

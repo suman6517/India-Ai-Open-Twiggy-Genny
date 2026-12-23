@@ -123,8 +123,13 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    @ExceptionHandler(PaymentConflictException.class)
-    public ResponseEntity<ApiErrorResponse> handlePaymentConflict(PaymentConflictException ex) {
+    @ExceptionHandler(RefundNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleRefundNotFound(RefundNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler({PaymentConflictException.class, RefundConflictException.class})
+    public ResponseEntity<ApiErrorResponse> handlePaymentConflict(RuntimeException ex) {
         return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 

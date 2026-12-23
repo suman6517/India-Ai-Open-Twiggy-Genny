@@ -2,6 +2,7 @@ package com.twiggy.genie.payment;
 
 import com.twiggy.genie.config.RazorpayProperties;
 import com.twiggy.genie.exception.RazorpayGatewayException;
+import com.twiggy.genie.exception.RazorpayRefundException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -9,8 +10,10 @@ import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -79,6 +82,58 @@ public class RazorpayClient {
     }
 
     public record RazorpayOrder(String id, long amount, String currency) {
+    }
+
+    public RazorpayRefund createRefund(String paymentId, long amountPaise,
+                                       String receipt, String reason) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("amount", amountPaise);
+        body.put("receipt", receipt);
+        body.put("notes", Map.of("reason", reason));
+        try {
+            JsonNode response = restClient.post()
+                    .uri("/v1/payments/{paymentId}/refund", paymentId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (response == null || !response.hasNonNull("id")) {
+                throw new RazorpayRefundException(
+                        "Razorpay returned an invalid refund response", true, null);
+            }
+            return new RazorpayRefund(
+                    response.get("id").asString(),
+                    response.path("payment_id").asString(paymentId),
+                    response.path("amount").asLong(0),
+                    response.path("currency").asString(""),
+                    response.path("status").asString(""));
+        } catch (RestClientResponseException ex) {
+            int status = ex.getStatusCode().value();
+            boolean uncertain = ex.getStatusCode().is5xxServerError()
+                    || status == 408
+                    || status == 429;
+            throw new RazorpayRefundException("Unable to create Razorpay refund", uncertain, ex);
+        } catch (ResourceAccessException ex) {
+            throw new RazorpayRefundException("Razorpay refund outcome is unknown", true, ex);
+        } catch (RestClientException ex) {
+            throw new RazorpayRefundException("Unable to create Razorpay refund", true, ex);
+        }
+    }
+
+    public record RazorpayRefund(
+            String id,
+            String paymentId,
+            long amount,
+            String currency,
+            String status) {
+
+        public boolean isProcessed() {
+            return "processed".equals(status);
+        }
+
+        public boolean isFailed() {
+            return "failed".equals(status);
+        }
     }
 
     public record RazorpayPayment(

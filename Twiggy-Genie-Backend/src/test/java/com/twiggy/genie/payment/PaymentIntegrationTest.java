@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,6 +22,11 @@ import com.twiggy.genie.enums.Allergen;
 import com.twiggy.genie.enums.VegType;
 import com.twiggy.genie.payment.RazorpayClient.RazorpayOrder;
 import com.twiggy.genie.payment.RazorpayClient.RazorpayPayment;
+import com.twiggy.genie.payment.RazorpayClient.RazorpayRefund;
+import com.twiggy.genie.exception.RazorpayRefundException;
+import com.twiggy.genie.order.dto.request.CancelOrderRequest;
+import com.twiggy.genie.refund.dto.response.OrderCancellationResponse;
+import com.twiggy.genie.refund.service.RefundService;
 import com.twiggy.genie.payment.dto.request.VerifyPaymentRequest;
 import com.twiggy.genie.repository.AppUserRepository;
 import com.twiggy.genie.repository.DeliveryAddressRepository;
@@ -94,6 +100,8 @@ class PaymentIntegrationTest {
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private CartService cartService;
     @Autowired private PaymentService paymentService;
+    @Autowired private PaymentExpiryJob paymentExpiryJob;
+    @Autowired private RefundService refundService;
     @Autowired private RazorpayProperties razorpayProperties;
     @Autowired private AppUserRepository appUserRepository;
     @Autowired private DeliveryAddressRepository deliveryAddressRepository;
@@ -445,6 +453,271 @@ class PaymentIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    @DisplayName("Individual cancellation refunds only that restaurant order")
+    void individualCancellationRefundsOneOrder() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001", "D0004");
+        String firstOrder = orderId(paid, 0);
+        String secondOrder = orderId(paid, 1);
+        stubRefund("pending");
+
+        cancelOrder(session, firstOrder)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.order.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.refund.status").value("PENDING"));
+
+        assertThat(orderStatus(secondOrder)).isEqualTo("PLACED");
+        assertThat(refundAmountForOrder(firstOrder))
+                .isEqualTo(toPaise(orderGrandTotal(firstOrder)));
+        UUID refundId = refundIdForOrder(firstOrder);
+        mockMvc.perform(get("/api/v1/refunds")
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1));
+        mockMvc.perform(get("/api/v1/refunds/" + refundId)
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.orderId").value(firstOrder));
+        mockMvc.perform(get("/api/v1/orders/" + firstOrder + "/refunds")
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+        mockMvc.perform(get("/api/v1/refunds/" + refundId)
+                        .header(HttpHeaders.AUTHORIZATION, otherSession.bearer()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Multiple partial refunds never exceed the captured amount")
+    void multiplePartialRefundsStayWithinCaptured() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001", "D0004");
+        stubRefund("pending");
+
+        cancelOrder(session, orderId(paid, 0)).andExpect(status().isOk());
+        cancelOrder(session, orderId(paid, 1)).andExpect(status().isOk());
+
+        assertThat(refundCount()).isEqualTo(2);
+        assertThat(sumRefundAmount()).isEqualTo(paid.payment().amount());
+
+        mockMvc.perform(post("/api/v1/checkouts/" + paid.checkoutId() + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isConflict());
+        assertThat(refundCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Full checkout cancellation refunds the remaining captured amount once")
+    void fullCheckoutCancellation() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001", "D0004");
+        stubRefund("pending");
+
+        mockMvc.perform(post("/api/v1/checkouts/" + paid.checkoutId() + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Cancel all\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refund.amount").value(paid.payment().amount()));
+
+        assertThat(orderStatus(orderId(paid, 0))).isEqualTo("CANCELLED");
+        assertThat(orderStatus(orderId(paid, 1))).isEqualTo("CANCELLED");
+        assertThat(refundCount()).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT customer_order_id FROM refunds", UUID.class)).isNull();
+
+        mockMvc.perform(post("/api/v1/checkouts/" + paid.checkoutId() + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isConflict());
+        assertThat(refundCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Refund API statuses map to pending, processed and failed")
+    void refundStatusesMapped() throws Exception {
+        PaidCheckout processed = paidCheckout("D0001");
+        stubRefund("processed");
+        cancelOrder(session, orderId(processed, 0))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refund.status").value("PROCESSED"));
+
+        PaidCheckout failed = paidCheckout("D0001");
+        stubRefund("failed");
+        cancelOrder(session, orderId(failed, 0))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refund.status").value("FAILED"));
+    }
+
+    @Test
+    @DisplayName("Refund API timeout leaves the refund pending and never reports success")
+    void refundTimeoutLeavesPending() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001");
+        doThrow(new RazorpayRefundException("timeout", true, null))
+                .when(razorpayClient)
+                .createRefund(anyString(), anyLong(), anyString(), anyString());
+
+        cancelOrder(session, orderId(paid, 0))
+                .andExpect(status().isBadGateway());
+
+        assertThat(orderStatus(orderId(paid, 0))).isEqualTo("CANCELLED");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM refunds", String.class)).isEqualTo("PENDING");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT failure_reason FROM refunds", String.class))
+                .contains("unknown");
+    }
+
+    @Test
+    @DisplayName("A definite Razorpay refund failure marks the refund failed")
+    void refundApiFailureMarksFailed() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001");
+        doThrow(new RazorpayRefundException("bad request", false, null))
+                .when(razorpayClient)
+                .createRefund(anyString(), anyLong(), anyString(), anyString());
+
+        cancelOrder(session, orderId(paid, 0)).andExpect(status().isBadGateway());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM refunds", String.class))
+                .isEqualTo("FAILED");
+    }
+
+    @Test
+    @DisplayName("Duplicate cancellation cannot create a second refund")
+    void duplicateCancellationPrevented() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001");
+        stubRefund("pending");
+
+        cancelOrder(session, orderId(paid, 0)).andExpect(status().isOk());
+        cancelOrder(session, orderId(paid, 0)).andExpect(status().isConflict());
+        assertThat(refundCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Concurrent cancellation produces one refund")
+    void concurrentCancellationProducesOneRefund() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001");
+        stubRefund("pending");
+        UUID orderId = UUID.fromString(orderId(paid, 0));
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<OrderCancellationResponse> cancel = () -> {
+            start.await();
+            return refundService.cancelOrder(
+                    session.userId(), orderId, new CancelOrderRequest("Concurrent"));
+        };
+        int successes = 0;
+        int failures = 0;
+        try {
+            Future<OrderCancellationResponse> first = executor.submit(cancel);
+            Future<OrderCancellationResponse> second = executor.submit(cancel);
+            start.countDown();
+            for (Future<OrderCancellationResponse> future : List.of(first, second)) {
+                try {
+                    future.get(30, TimeUnit.SECONDS);
+                    successes++;
+                } catch (java.util.concurrent.ExecutionException ex) {
+                    failures++;
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(successes).isEqualTo(1);
+        assertThat(failures).isEqualTo(1);
+        assertThat(refundCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Refund webhooks are idempotent and processed is terminal")
+    void refundWebhooksAreIdempotent() throws Exception {
+        PaidCheckout paid = paidCheckout("D0001");
+        stubRefund("pending");
+        cancelOrder(session, orderId(paid, 0)).andExpect(status().isOk());
+        String razorpayRefundId = jdbcTemplate.queryForObject(
+                "SELECT razorpay_refund_id FROM refunds", String.class);
+        long amount = jdbcTemplate.queryForObject("SELECT amount FROM refunds", Long.class);
+
+        sendRefundWebhook("evt_refund_1", "refund.processed",
+                razorpayRefundId, amount, "INR", null).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM refunds", String.class))
+                .isEqualTo("PROCESSED");
+
+        sendRefundWebhook("evt_refund_1", "refund.processed",
+                razorpayRefundId, amount, "INR", null).andExpect(status().isOk());
+        sendRefundWebhook("evt_refund_2", "refund.failed",
+                razorpayRefundId, amount, "INR", null).andExpect(status().isOk());
+        sendRefundWebhook("evt_refund_3", "refund.created",
+                razorpayRefundId, amount, "INR", null).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM refunds", String.class))
+                .isEqualTo("PROCESSED");
+
+        sendRefundWebhook("evt_refund_invalid", "refund.processed",
+                razorpayRefundId, amount, "INR", "bad-signature")
+                .andExpect(status().isBadRequest());
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM payment_webhook_events", Long.class)).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("Scheduled expiry fails stale pending attempts but never paid attempts")
+    void expiryJobFailsOnlyStalePending() throws Exception {
+        PaymentSetup pending = createPayment(session, confirmCheckout("D0001"));
+        jdbcTemplate.update("UPDATE payment_attempts SET created_at = NOW() - INTERVAL '16 minutes' WHERE id = ?", pending.paymentId());
+
+        PaymentSetup paid = createPayment(session, confirmCheckout("D0001"));
+        verifySuccess(paid);
+        jdbcTemplate.update("UPDATE payment_attempts SET created_at = NOW() - INTERVAL '16 minutes' WHERE id = ?", paid.paymentId());
+
+        int expired = paymentExpiryJob.expirePendingPayments(Instant.now());
+
+        assertThat(expired).isEqualTo(1);
+        assertThat(paymentStatus(pending.orderId())).isEqualTo("FAILED");
+        assertThat(paymentStatus(paid.orderId())).isEqualTo("PAID");
+    }
+
+    @Test
+    @DisplayName("Concurrent expiry and verification end in a paid, fulfilled state")
+    void concurrentExpiryAndVerification() throws Exception {
+        UUID checkoutId = confirmCheckout("D0001");
+        PaymentSetup setup = createPayment(session, checkoutId);
+        jdbcTemplate.update("UPDATE payment_attempts SET created_at = NOW() - INTERVAL '16 minutes' WHERE id = ?", setup.paymentId());
+        String paymentId = "pay_test_expiry_race";
+        when(razorpayClient.fetchPayment(paymentId)).thenReturn(new RazorpayPayment(
+                paymentId, setup.orderId(), setup.amount(), "INR", "captured"));
+        String signature = signature(setup.orderId(), paymentId);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<Void> expire = () -> {
+            start.await();
+            paymentExpiryJob.expirePendingPayments(Instant.now());
+            return null;
+        };
+        Callable<Void> verify = () -> {
+            start.await();
+            paymentService.verifyPayment(session.userId(),
+                    new VerifyPaymentRequest(setup.orderId(), paymentId, signature));
+            return null;
+        };
+        try {
+            Future<Void> first = executor.submit(expire);
+            Future<Void> second = executor.submit(verify);
+            start.countDown();
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(paymentStatus(setup.orderId())).isEqualTo("PAID");
+        assertThat(customerOrderCount()).isEqualTo(1);
+    }
+
     private UUID confirmCheckout(String... dishIds) throws Exception {
         for (String dishId : dishIds) {
             cartService.addItem(session.userId(), new AddCartItemRequest(dishId, 1));
@@ -603,6 +876,102 @@ class PaymentIntegrationTest {
                 id, restaurant, name, VegType.VEG, true, (short) 2,
                 new BigDecimal(price), (short) 15, new BigDecimal("4.2"),
                 true, null, NOW, NOW);
+    }
+
+    private PaidCheckout paidCheckout(String... dishIds) throws Exception {
+        UUID checkoutId = confirmCheckout(dishIds);
+        PaymentSetup payment = createPayment(session, checkoutId);
+        JsonNode verification = verifySuccess(payment);
+        return new PaidCheckout(payment, verification, checkoutId);
+    }
+
+    private String orderId(PaidCheckout paid, int index) {
+        return paid.verification().get("checkout").get("orders").get(index)
+                .get("orderId").asString();
+    }
+
+    private void stubRefund(String status) {
+        doAnswer(invocation -> new RazorpayRefund(
+                "rfnd_test_" + UUID.randomUUID(),
+                invocation.getArgument(0),
+                ((Number) invocation.getArgument(1)).longValue(),
+                "INR",
+                status))
+                .when(razorpayClient)
+                .createRefund(anyString(), anyLong(), anyString(), anyString());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions cancelOrder(
+            Session owner, String orderId) throws Exception {
+        return mockMvc.perform(post("/api/v1/orders/" + orderId + "/cancel")
+                .header(HttpHeaders.AUTHORIZATION, owner.bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Test cancellation\"}"));
+    }
+
+    private BigDecimal orderGrandTotal(String orderId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT grand_total FROM customer_orders WHERE id = ?",
+                BigDecimal.class, UUID.fromString(orderId));
+    }
+
+    private String orderStatus(String orderId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT status FROM customer_orders WHERE id = ?",
+                String.class, UUID.fromString(orderId));
+    }
+
+    private long refundCount() {
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM refunds", Long.class);
+    }
+
+    private long refundAmountForOrder(String orderId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT amount FROM refunds WHERE customer_order_id = ?",
+                Long.class, UUID.fromString(orderId));
+    }
+
+    private UUID refundIdForOrder(String orderId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM refunds WHERE customer_order_id = ?",
+                UUID.class, UUID.fromString(orderId));
+    }
+
+    private long sumRefundAmount() {
+        return jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0) FROM refunds", Long.class);
+    }
+
+    private static long toPaise(BigDecimal amount) {
+        return amount.movePointRight(2).longValueExact();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions sendRefundWebhook(
+            String eventId, String eventType, String razorpayRefundId,
+            long amount, String currency, String signatureOverride) throws Exception {
+        Map<String, Object> entity = new LinkedHashMap<>();
+        entity.put("id", razorpayRefundId);
+        entity.put("payment_id", "pay_test_webhook");
+        entity.put("amount", amount);
+        entity.put("currency", currency);
+        entity.put("status", eventType.endsWith("processed")
+                ? "processed"
+                : eventType.endsWith("failed") ? "failed" : "pending");
+        Map<String, Object> payload = Map.of(
+                "event", eventType,
+                "payload", Map.of("refund", Map.of("entity", entity)));
+        String body = objectMapper.writeValueAsString(payload);
+        String signature = signatureOverride == null
+                ? hmacSha256Hex(body, razorpayProperties.webhookSecret())
+                : signatureOverride;
+        return mockMvc.perform(post("/api/v1/payments/webhook")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Razorpay-Signature", signature)
+                .header("X-Razorpay-Event-Id", eventId)
+                .content(body));
+    }
+
+    private record PaidCheckout(PaymentSetup payment, JsonNode verification, UUID checkoutId) {
     }
 
     private record PaymentSetup(

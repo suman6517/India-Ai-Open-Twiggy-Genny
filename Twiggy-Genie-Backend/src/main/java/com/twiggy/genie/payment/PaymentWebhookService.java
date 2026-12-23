@@ -6,6 +6,7 @@ import com.twiggy.genie.entity.PaymentAttempt;
 import com.twiggy.genie.entity.PaymentWebhookEvent;
 import com.twiggy.genie.enums.PaymentStatus;
 import com.twiggy.genie.exception.PaymentVerificationException;
+import com.twiggy.genie.refund.service.RefundService;
 import com.twiggy.genie.repository.PaymentAttemptRepository;
 import com.twiggy.genie.repository.PaymentWebhookEventRepository;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +32,7 @@ public class PaymentWebhookService {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final CheckoutFulfillmentService checkoutFulfillmentService;
+    private final RefundService refundService;
 
     public void handle(byte[] rawBody, String signature, String eventIdHeader) {
         if (signature == null || signature.isBlank()) {
@@ -84,6 +86,10 @@ public class PaymentWebhookService {
         JsonNode paymentEntity = payload.path("payload").path("payment").path("entity");
         if (!paymentEntity.isMissingNode() && paymentEntity.hasNonNull("order_id")) {
             processPaymentEvent(eventType, paymentEntity, now);
+        }
+        JsonNode refundEntity = payload.path("payload").path("refund").path("entity");
+        if (!refundEntity.isMissingNode() && refundEntity.hasNonNull("id")) {
+            refundService.applyWebhookEvent(eventType, refundEntity, now);
         }
         event.markProcessed(Instant.now());
     }
