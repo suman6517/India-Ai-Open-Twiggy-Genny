@@ -75,4 +75,24 @@ public class UserProfile {
         EntityLifecycleValidator.requireNonNull(confirmationThreshold, "UserProfile", "confirmationThreshold");
         EntityLifecycleValidator.requireTimestamps(createdAt, updatedAt, "UserProfile");
     }
+
+    /**
+     * Updates food-preference fields only. Identity, credentials and account
+     * state live on {@link AppUser} and are intentionally not touched here.
+     */
+    public void updatePreferences(DietType dietType,
+                                  String city,
+                                  BigDecimal budgetLimit,
+                                  BigDecimal confirmationThreshold,
+                                  Instant updatedAt) {
+        if (confirmationThreshold == null) {
+            throw new IllegalArgumentException(
+                    "UserProfile requires confirmationThreshold when updating preferences");
+        }
+        this.dietType = dietType;
+        this.city = city;
+        this.budgetLimit = budgetLimit;
+        this.confirmationThreshold = confirmationThreshold;
+        this.updatedAt = updatedAt;
+    }
 }

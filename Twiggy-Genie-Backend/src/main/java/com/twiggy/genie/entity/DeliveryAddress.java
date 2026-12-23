@@ -108,4 +108,50 @@ public class DeliveryAddress {
         EntityLifecycleValidator.requireNonNull(city, "DeliveryAddress", "city");
         EntityLifecycleValidator.requireTimestamps(createdAt, updatedAt, "DeliveryAddress");
     }
+
+    public void updateDetails(String label,
+                              String line1,
+                              String line2,
+                              String city,
+                              String state,
+                              String postalCode,
+                              BigDecimal lat,
+                              BigDecimal lng,
+                              String contactPhone,
+                              Instant updatedAt) {
+        if (line1 == null || city == null) {
+            throw new IllegalArgumentException(
+                    "DeliveryAddress requires line1 and city when updating details");
+        }
+        this.label = label;
+        this.line1 = line1;
+        this.line2 = line2;
+        this.city = city;
+        this.state = state;
+        this.postalCode = postalCode;
+        this.lat = lat;
+        this.lng = lng;
+        this.contactPhone = contactPhone;
+        this.updatedAt = updatedAt;
+    }
+
+    public void markDefault(Instant updatedAt) {
+        if (!isDefault) {
+            isDefault = true;
+            this.updatedAt = updatedAt;
+        }
+    }
+
+    public void clearDefault(Instant updatedAt) {
+        if (isDefault) {
+            isDefault = false;
+            this.updatedAt = updatedAt;
+        }
+    }
+
+    public void deactivate(Instant updatedAt) {
+        this.isActive = false;
+        this.isDefault = false;
+        this.updatedAt = updatedAt;
+    }
 }
