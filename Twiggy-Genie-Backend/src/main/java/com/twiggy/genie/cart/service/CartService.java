@@ -9,12 +9,8 @@ import com.twiggy.genie.entity.AppUser;
 import com.twiggy.genie.entity.Cart;
 import com.twiggy.genie.entity.CartItem;
 import com.twiggy.genie.entity.Dish;
-import com.twiggy.genie.entity.Restaurant;
 import com.twiggy.genie.entity.UserProfile;
-import com.twiggy.genie.enums.Allergen;
 import com.twiggy.genie.enums.CartStatus;
-import com.twiggy.genie.enums.DietType;
-import com.twiggy.genie.enums.VegType;
 import com.twiggy.genie.exception.CartBusinessException;
 import com.twiggy.genie.exception.CartConflictException;
 import com.twiggy.genie.exception.CartItemNotFoundException;
@@ -29,10 +25,8 @@ import com.twiggy.genie.repository.UserProfileRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -50,6 +44,7 @@ public class CartService {
     private final AppUserRepository appUserRepository;
     private final UserProfileRepository userProfileRepository;
     private final DishRepository dishRepository;
+    private final DishEligibilityValidator dishEligibilityValidator;
 
     public CartResponse getCart(UUID userId) {
         Optional<Cart> cartOptional = cartRepository
@@ -68,7 +63,7 @@ public class CartService {
         UserProfile profile = requireProfile(userId);
         Dish dish = dishRepository.findDetailById(request.dishId())
                 .orElseThrow(DishNotFoundException::new);
-        validateDishForCart(user, profile, dish);
+        dishEligibilityValidator.validate(user, profile, dish);
         validateQuantity(request.quantity());
 
         lockUserForCartMutation(userId);
@@ -116,7 +111,7 @@ public class CartService {
                 .orElseThrow(CartItemNotFoundException::new);
         AppUser user = requireUser(userId);
         UserProfile profile = requireProfile(userId);
-        validateDishForCart(user, profile, item.getDish());
+        dishEligibilityValidator.validate(user, profile, item.getDish());
         validateQuantity(request.quantity());
 
         List<CartItem> items = cartItemRepository.findByCartId(cart.getId());
@@ -210,60 +205,6 @@ public class CartService {
     private UserProfile requireProfile(UUID userId) {
         return userProfileRepository.findByUserId(userId)
                 .orElseThrow(UserProfileNotFoundException::new);
-    }
-
-    private void validateDishForCart(AppUser user, UserProfile profile, Dish dish) {
-        Restaurant restaurant = dish.getRestaurant();
-        if (!restaurant.isOpen()) {
-            throw new CartBusinessException("Restaurant is currently closed");
-        }
-        if (!dish.isAvailable()) {
-            throw new CartBusinessException("Dish is not available");
-        }
-        validateDietaryPreference(profile.getDietType(), dish);
-        validateAllergens(user, dish);
-    }
-
-    private void validateDietaryPreference(DietType dietType, Dish dish) {
-        if (dietType == null) {
-            return;
-        }
-        boolean allowed = switch (dietType) {
-            case VEG -> dish.getVegType() == VegType.VEG;
-            case NONVEG -> true;
-            case EGG -> dish.getVegType() == VegType.VEG || dish.getVegType() == VegType.EGG;
-            case JAIN -> dish.getVegType() == VegType.VEG && dish.isJainFriendly();
-        };
-        if (!allowed) {
-            throw new CartBusinessException(
-                    "Dish does not match your saved dietary preference " + dietType);
-        }
-    }
-
-    private void validateAllergens(AppUser user, Dish dish) {
-        Set<Allergen> customerAllergens = user.getAllergens();
-        if (customerAllergens.isEmpty()) {
-            return;
-        }
-        Set<Allergen> dishAllergens = dish.getAllergens();
-        if (dishAllergens.isEmpty()) {
-            // Empty means undeclared/unknown, never confirmed allergen-free.
-            throw new CartBusinessException(
-                    "Dish allergen information is unavailable and cannot be considered safe");
-        }
-        // Non-empty declarations may still be partial; this checks only
-        // declared conflicts and is not a completeness guarantee.
-        List<String> conflicts = new ArrayList<>();
-        for (Allergen allergen : customerAllergens) {
-            if (dishAllergens.contains(allergen)) {
-                conflicts.add(allergen.getDbValue());
-            }
-        }
-        if (!conflicts.isEmpty()) {
-            conflicts.sort(String::compareTo);
-            throw new CartBusinessException(
-                    "Dish contains your saved allergen(s): " + String.join(", ", conflicts));
-        }
     }
 
     private void validateBudget(UserProfile profile, BigDecimal subtotal) {

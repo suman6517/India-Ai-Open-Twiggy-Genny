@@ -56,7 +56,7 @@ class FlywayMigrationIntegrationTest {
                 "SELECT version::int FROM flyway_schema_history WHERE success = true ORDER BY installed_rank",
                 Integer.class);
 
-        assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7, 8);
+        assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
 
         List<Boolean> successes = jdbcTemplate.queryForList(
                 "SELECT success FROM flyway_schema_history WHERE version IS NOT NULL",
@@ -65,7 +65,7 @@ class FlywayMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V8 preserves existing cart rows and items while removing the single restaurant column")
+    @DisplayName("V8 and V9 preserve existing cart and order data")
     void v8PreservesExistingCartData() {
         String dbName = "migration_v8_" + UUID.randomUUID().toString().replace("-", "");
         jdbcTemplate.execute("CREATE DATABASE " + dbName);
@@ -89,6 +89,9 @@ class FlywayMigrationIntegrationTest {
         UUID userId = UUID.fromString("00000000-0000-0000-0000-000000000901");
         UUID cartId = UUID.fromString("00000000-0000-0000-0000-000000000902");
         UUID cartItemId = UUID.fromString("00000000-0000-0000-0000-000000000903");
+        UUID orderId = UUID.fromString("00000000-0000-0000-0000-000000000904");
+        UUID orderItemId = UUID.fromString("00000000-0000-0000-0000-000000000905");
+        UUID confirmationId = UUID.fromString("00000000-0000-0000-0000-000000000906");
         migrationJdbc.update("""
                 INSERT INTO app_users (id, email, password_hash, display_name, phone,
                     status, email_verified, created_at, updated_at)
@@ -118,6 +121,26 @@ class FlywayMigrationIntegrationTest {
                     created_at, updated_at)
                 VALUES (?, ?, 'D9001', 2, 199.00, NOW(), NOW())
                 """, cartItemId, cartId);
+        migrationJdbc.update("""
+                INSERT INTO customer_orders (
+                    id, user_id, restaurant_id, restaurant_name_snapshot,
+                    restaurant_city_snapshot, restaurant_cuisine_snapshot,
+                    restaurant_lat_snapshot, restaurant_lng_snapshot,
+                    delivery_line1_snapshot, delivery_city_snapshot,
+                    status, payment_status, item_total, delivery_fee, taxes,
+                    discount_total, grand_total, currency, confirmation_id,
+                    confirmation_expires_at, cart_version, placed_at, created_at, updated_at)
+                VALUES (?, ?, 'R9001', 'Migration Restaurant', 'Bengaluru', 'Indian',
+                    12.971599, 77.594566, '1 Main Road', 'Bengaluru',
+                    'PLACED', 'NOT_REQUIRED', 398.00, 0.00, 0.00,
+                    0.00, 398.00, 'INR', ?, NOW() + INTERVAL '15 minutes', 0, NOW(), NOW(), NOW())
+                """, orderId, userId, confirmationId);
+        migrationJdbc.update("""
+                INSERT INTO order_items (id, order_id, dish_id, dish_name_snapshot,
+                    veg_type_snapshot, jain_friendly_snapshot, spice_level_snapshot,
+                    unit_price, quantity, line_total)
+                VALUES (?, ?, 'D9001', 'Migration Dish', 'veg', false, 2, 199.00, 2, 398.00)
+                """, orderItemId, orderId);
 
         Flyway.configure()
                 .dataSource(dataSource)
@@ -142,6 +165,24 @@ class FlywayMigrationIntegrationTest {
         assertThat(migrationJdbc.queryForObject(
                 "SELECT unit_price_snapshot FROM cart_items WHERE id = ?",
                 BigDecimal.class, cartItemId)).isEqualByComparingTo("199.00");
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT COUNT(*) FROM customer_orders WHERE id = ?", Long.class, orderId)).isEqualTo(1);
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT checkout_group_id FROM customer_orders WHERE id = ?",
+                UUID.class, orderId)).isEqualTo(orderId);
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT COUNT(*) FROM checkout_groups WHERE id = ?", Long.class, orderId)).isEqualTo(1);
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT grand_total FROM checkout_groups WHERE id = ?",
+                BigDecimal.class, orderId)).isEqualByComparingTo("398.00");
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT delivery_line1_snapshot FROM checkout_groups WHERE id = ?",
+                String.class, orderId)).isEqualTo("1 Main Road");
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT orders_created_at IS NOT NULL FROM checkout_groups WHERE id = ?",
+                Boolean.class, orderId)).isTrue();
+        assertThat(migrationJdbc.queryForObject(
+                "SELECT COUNT(*) FROM order_items WHERE id = ?", Long.class, orderItemId)).isEqualTo(1);
         assertThat(migrationJdbc.queryForList("""
                 SELECT column_name FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'carts'
@@ -180,7 +221,11 @@ class FlywayMigrationIntegrationTest {
                 "order_items",
                 "order_item_allergens",
                 "order_status_history",
-                "dataset_import_runs");
+                "dataset_import_runs",
+                "checkout_groups",
+                "checkout_group_items",
+                "payment_attempts",
+                "payment_webhook_events");
     }
 
     @Test
@@ -211,7 +256,11 @@ class FlywayMigrationIntegrationTest {
                 "order_items",
                 "order_item_allergens",
                 "order_status_history",
-                "dataset_import_runs");
+                "dataset_import_runs",
+                "checkout_groups",
+                "checkout_group_items",
+                "payment_attempts",
+                "payment_webhook_events");
 
         Set<String> uniqueConstraintNames = new HashSet<>(jdbcTemplate.queryForList(
                 """
@@ -258,7 +307,14 @@ class FlywayMigrationIntegrationTest {
                 "fk_order_items_dish_id__dishes_id",
                 "fk_order_item_allergens_order_item_id__order_items_id",
                 "fk_order_status_history_order_id__customer_orders_id",
-                "fk_order_status_history_changed_by_user_id__app_users_id");
+                "fk_order_status_history_changed_by_user_id__app_users_id",
+                "fk_customer_orders_checkout_group_id__checkout_groups_id",
+                "fk_checkout_groups_delivery_address_id__delivery_addresses_id",
+                "fk_checkout_group_items_group_id__checkout_groups_id",
+                "fk_checkout_group_items_restaurant_id__restaurants_id",
+                "fk_checkout_group_items_dish_id__dishes_id",
+                "fk_payment_attempts_checkout_group_id__checkout_groups_id",
+                "fk_payment_attempts_user_id__app_users_id");
     }
 
     @Test
@@ -275,7 +331,11 @@ class FlywayMigrationIntegrationTest {
         assertThat(indexNames).contains(
                 "uk_carts_user_id_active",
                 "uk_delivery_addresses_user_default_active",
-                "ix_app_users_phone_unique");
+                "ix_app_users_phone_unique",
+                "uk_checkout_groups_cart_id",
+                "uk_customer_orders_checkout_group_restaurant",
+                "uk_payment_attempts_checkout_active",
+                "uk_payment_attempts_razorpay_order_id");
 
         Set<String> checkConstraintNames = new HashSet<>(jdbcTemplate.queryForList(
                 """

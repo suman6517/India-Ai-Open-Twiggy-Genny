@@ -19,3 +19,9 @@ twiggy:
       # Test-only signing material. Production must supply JWT_SECRET instead.
       secret: dHdpZ2d5LWdlbmllLXRlc3Qtb25seS1qd3Qtc2VjcmV0LTAxMjM0NTY3ODlhYmNkZWY=
 
+razorpay:
+  # Test-only sandbox placeholders; never real credentials.
+  key-id: rzp_test_testonly
+  key-secret: test-only-razorpay-secret
+  webhook-secret: test-only-webhook-secret
+

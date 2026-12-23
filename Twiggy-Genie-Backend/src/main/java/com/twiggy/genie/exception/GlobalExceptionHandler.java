@@ -108,6 +108,36 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
+    @ExceptionHandler({OrderNotFoundException.class, CheckoutNotFoundException.class})
+    public ResponseEntity<ApiErrorResponse> handleOrderNotFound(RuntimeException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler({CheckoutConflictException.class, InvalidOrderStateException.class})
+    public ResponseEntity<ApiErrorResponse> handleCheckoutConflict(RuntimeException ex) {
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(PaymentNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handlePaymentNotFound(PaymentNotFoundException ex) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(PaymentConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handlePaymentConflict(PaymentConflictException ex) {
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(PaymentVerificationException.class)
+    public ResponseEntity<ApiErrorResponse> handlePaymentVerification(PaymentVerificationException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(RazorpayGatewayException.class)
+    public ResponseEntity<ApiErrorResponse> handleRazorpayGateway(RazorpayGatewayException ex) {
+        return error(HttpStatus.BAD_GATEWAY, ex.getMessage());
+    }
+
     @ExceptionHandler(InvalidAddressException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidAddress(InvalidAddressException ex) {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());

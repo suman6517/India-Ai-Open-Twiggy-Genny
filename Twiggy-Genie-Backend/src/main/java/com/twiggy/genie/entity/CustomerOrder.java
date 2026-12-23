@@ -34,6 +34,10 @@ public class CustomerOrder {
     private AppUser user;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "checkout_group_id", nullable = false)
+    private CheckoutGroup checkoutGroup;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "restaurant_id", nullable = false)
     private Restaurant restaurant;
 
@@ -175,7 +179,8 @@ public class CustomerOrder {
                          Instant cancelledAt,
                          String cancelReason,
                          Instant createdAt,
-                         Instant updatedAt) {
+                         Instant updatedAt,
+                         CheckoutGroup checkoutGroup) {
         this.id = id;
         this.user = user;
         this.restaurant = restaurant;
@@ -212,12 +217,14 @@ public class CustomerOrder {
         this.cancelReason = cancelReason;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.checkoutGroup = checkoutGroup;
     }
 
     @PrePersist
     private void validateBeforePersist() {
         EntityLifecycleValidator.requireUuidId(id, "CustomerOrder");
         EntityLifecycleValidator.requireNonNull(user, "CustomerOrder", "user");
+        EntityLifecycleValidator.requireNonNull(checkoutGroup, "CustomerOrder", "checkoutGroup");
         EntityLifecycleValidator.requireNonNull(restaurant, "CustomerOrder", "restaurant");
         EntityLifecycleValidator.requireNonNull(restaurantNameSnapshot, "CustomerOrder", "restaurantNameSnapshot");
         EntityLifecycleValidator.requireNonNull(restaurantCitySnapshot, "CustomerOrder", "restaurantCitySnapshot");
@@ -249,5 +256,17 @@ public class CustomerOrder {
 
     public void updateStatus(OrderStatus status) {
         this.status = status;
+    }
+
+    public void updateStatus(OrderStatus status, Instant updatedAt) {
+        this.status = status;
+        this.updatedAt = updatedAt;
+    }
+
+    public void cancel(String reason, Instant cancelledAt) {
+        this.status = OrderStatus.CANCELLED;
+        this.cancelledAt = cancelledAt;
+        this.cancelReason = reason;
+        this.updatedAt = cancelledAt;
     }
 }

@@ -236,6 +236,14 @@ class EntityMappingIntegrationTest {
                     new BigDecimal("12.971599"), new BigDecimal("77.594566"), "9999999994", true, true, now, now);
             entityManager.persist(address);
 
+            CheckoutGroup checkoutGroup = new CheckoutGroup(
+                    orderId, user, cart, 0L,
+                    new BigDecimal("600.00"), new BigDecimal("40.00"),
+                    new BigDecimal("30.00"), new BigDecimal("670.00"),
+                    "INR", now, now);
+            entityManager.persist(checkoutGroup);
+            entityManager.flush();
+
             CustomerOrder order = new CustomerOrder(orderId, user, restaurant, restaurant.getName(), restaurant.getCity(),
                     restaurant.getCuisine(), restaurant.getLat(), restaurant.getLng(), address, address.getLabel(),
                     address.getLine1(), address.getLine2(), address.getCity(), address.getState(),
@@ -243,7 +251,7 @@ class EntityMappingIntegrationTest {
                     OrderStatus.PLACED, PaymentStatus.NOT_REQUIRED, new BigDecimal("600.00"), new BigDecimal("40.00"),
                     new BigDecimal("30.00"), new BigDecimal("0.00"), new BigDecimal("670.00"), "INR", "No onion",
                     UUID.fromString("10000000-0000-0000-0000-000000000084"), now.plusSeconds(600), null, 0L, now, null,
-                    null, now, now);
+                    null, now, now, checkoutGroup);
             entityManager.persist(order);
 
             OrderItem orderItem = new OrderItem(orderItemId, order, dish, dish.getName(), dish.getVegType(),

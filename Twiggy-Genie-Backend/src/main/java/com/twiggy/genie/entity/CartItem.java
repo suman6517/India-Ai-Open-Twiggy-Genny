@@ -81,4 +81,9 @@ public class CartItem {
     public void updateUnitPriceSnapshot(BigDecimal unitPriceSnapshot) {
         this.unitPriceSnapshot = unitPriceSnapshot;
     }
+
+    public void updateUnitPriceSnapshot(BigDecimal unitPriceSnapshot, Instant updatedAt) {
+        this.unitPriceSnapshot = unitPriceSnapshot;
+        this.updatedAt = updatedAt;
+    }
 }

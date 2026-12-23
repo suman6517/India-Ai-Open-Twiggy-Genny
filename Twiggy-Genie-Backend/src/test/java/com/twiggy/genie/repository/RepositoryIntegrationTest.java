@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.twiggy.genie.entity.AppUser;
 import com.twiggy.genie.entity.Cart;
 import com.twiggy.genie.entity.CartItem;
+import com.twiggy.genie.entity.CheckoutGroup;
 import com.twiggy.genie.entity.CustomerOrder;
 import com.twiggy.genie.entity.DatasetImportRun;
 import com.twiggy.genie.entity.DeliveryAddress;
@@ -99,7 +100,9 @@ class RepositoryIntegrationTest {
                 TRUNCATE TABLE order_item_allergens, order_status_history, order_items,
                     customer_orders, cart_items, carts, dish_allergens, dishes, restaurants,
                     user_allergens, user_roles, user_profiles, delivery_addresses,
-                    refresh_tokens, refresh_token_families, dataset_import_runs, app_users
+                    refresh_tokens, refresh_token_families, dataset_import_runs, app_users,
+                    checkout_group_item_allergens, checkout_group_items, payment_attempts,
+                    payment_webhook_events, checkout_groups
                 CASCADE
                 """);
     }
@@ -402,7 +405,7 @@ class RepositoryIntegrationTest {
                 .isEqualTo(2);
         assertThat(customerOrderRepository.findByUserId(uuid(899), FIRST_PAGE)).isEmpty();
 
-        List<OrderItem> orderItems = orderItemRepository.findByOrderId(order1);
+        List<OrderItem> orderItems = orderItemRepository.findByOrderIdOrderByIdAsc(order1);
         assertThat(orderItems)
                 .extracting(OrderItem::getDishNameSnapshot)
                 .containsExactlyInAnyOrder("Veg Bowl", "Veg Curry");
@@ -410,7 +413,7 @@ class RepositoryIntegrationTest {
             assertThat(Hibernate.isInitialized(item.getDish())).isTrue();
             assertThat(Hibernate.isInitialized(item.getOrder())).isFalse();
         });
-        assertThat(orderItemRepository.findByOrderId(order2)).isEmpty();
+        assertThat(orderItemRepository.findByOrderIdOrderByIdAsc(order2)).isEmpty();
 
         assertThat(orderStatusHistoryRepository.findByOrderIdOrderByChangedAtAscIdAsc(order1))
                 .extracting(OrderStatusHistory::getToStatus)
@@ -494,13 +497,19 @@ class RepositoryIntegrationTest {
 
     private CustomerOrder order(UUID id, AppUser user, Restaurant restaurant, OrderStatus status, Instant createdAt) {
         UUID confirmationId = UUID.nameUUIDFromBytes(("confirmation-" + id).getBytes(StandardCharsets.UTF_8));
+        CheckoutGroup group = new CheckoutGroup(
+                UUID.randomUUID(), user, null, 0,
+                new BigDecimal("120.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("120.00"), "INR", createdAt, createdAt);
+        entityManager.persist(group);
+        entityManager.flush();
         return new CustomerOrder(id, user, restaurant, restaurant.getName(), restaurant.getCity(),
                 restaurant.getCuisine(), restaurant.getLat(), restaurant.getLng(), null, "Home",
                 "Line 1", null, "RepoCity", "State", "560001", null, null, "9000000000",
                 status, PaymentStatus.NOT_REQUIRED, new BigDecimal("120.00"), BigDecimal.ZERO,
                 BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("120.00"), "INR", null,
                 confirmationId, createdAt.plusSeconds(300), null, 0, createdAt, null, null,
-                createdAt, createdAt);
+                createdAt, createdAt, group);
     }
 
     private OrderItem item(UUID id, CustomerOrder order, Dish dish, String nameSnapshot) {

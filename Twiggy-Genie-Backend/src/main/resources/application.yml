@@ -35,6 +35,16 @@ twiggy:
       issuer: ${JWT_ISSUER:twiggy-genie}
       access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:15m}
       refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:7d}
+  pricing:
+    delivery-fee-per-restaurant: ${DELIVERY_FEE_PER_RESTAURANT:40.00}
+    tax-rate: ${TAX_RATE:0.05}
+    currency: ${CURRENCY:INR}
+
+razorpay:
+  key-id: ${RAZORPAY_KEY_ID:}
+  key-secret: ${RAZORPAY_KEY_SECRET:}
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com}
 
 logging:
   level:
