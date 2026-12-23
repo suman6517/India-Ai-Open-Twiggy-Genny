@@ -76,6 +76,14 @@ public class Cart {
         this.restaurant = restaurant;
     }
 
+    public void clearRestaurant() {
+        this.restaurant = null;
+    }
+
+    public void touch(Instant updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+
     public void updateStatus(CartStatus status) {
         this.status = status;
     }

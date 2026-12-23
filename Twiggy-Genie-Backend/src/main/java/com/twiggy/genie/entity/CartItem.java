@@ -70,8 +70,12 @@ public class CartItem {
         EntityLifecycleValidator.requireTimestamps(createdAt, updatedAt, "CartItem");
     }
 
-    public void updateQuantity(int quantity) {
+    public void updateQuantity(int quantity, Instant updatedAt) {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("CartItem quantity must be positive");
+        }
         this.quantity = quantity;
+        this.updatedAt = updatedAt;
     }
 
     public void updateUnitPriceSnapshot(BigDecimal unitPriceSnapshot) {
