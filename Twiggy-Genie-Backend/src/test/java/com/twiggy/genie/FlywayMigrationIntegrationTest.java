@@ -56,7 +56,7 @@ class FlywayMigrationIntegrationTest {
                 "SELECT version::int FROM flyway_schema_history WHERE success = true ORDER BY installed_rank",
                 Integer.class);
 
-        assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13);
+        assertThat(versions).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
 
         List<Boolean> successes = jdbcTemplate.queryForList(
                 "SELECT success FROM flyway_schema_history WHERE version IS NOT NULL",
@@ -226,7 +226,8 @@ class FlywayMigrationIntegrationTest {
                 "checkout_group_items",
                 "payment_attempts",
                 "payment_webhook_events",
-                "refunds");
+                "refunds",
+                "restaurant_operators");
     }
 
     @Test
@@ -262,7 +263,8 @@ class FlywayMigrationIntegrationTest {
                 "checkout_group_items",
                 "payment_attempts",
                 "payment_webhook_events",
-                "refunds");
+                "refunds",
+                "restaurant_operators");
 
         Set<String> uniqueConstraintNames = new HashSet<>(jdbcTemplate.queryForList(
                 """
@@ -320,7 +322,9 @@ class FlywayMigrationIntegrationTest {
                 "fk_refunds_payment_attempt_id__payment_attempts_id",
                 "fk_refunds_checkout_group_id__checkout_groups_id",
                 "fk_refunds_customer_order_id__customer_orders_id",
-                "fk_refunds_user_id__app_users_id");
+                "fk_refunds_user_id__app_users_id",
+                "fk_restaurant_operators_user_id__app_users_id",
+                "fk_restaurant_operators_restaurant_id__restaurants_id");
     }
 
     @Test
@@ -343,7 +347,10 @@ class FlywayMigrationIntegrationTest {
                 "uk_payment_attempts_checkout_active",
                 "uk_payment_attempts_razorpay_order_id",
                 "uk_refunds_order_active",
-                "uk_refunds_checkout_full_active");
+                "uk_refunds_checkout_full_active",
+                "ix_order_status_history_order_sequence",
+                "ix_customer_orders_status_updated_at",
+                "ix_restaurant_operators_restaurant_id");
 
         Set<String> checkConstraintNames = new HashSet<>(jdbcTemplate.queryForList(
                 """

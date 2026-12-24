@@ -44,6 +44,13 @@ twiggy:
       interval-ms: ${PAYMENT_EXPIRY_INTERVAL_MS:60000}
       initial-delay-ms: ${PAYMENT_EXPIRY_INITIAL_DELAY_MS:60000}
       batch-size: ${PAYMENT_EXPIRY_BATCH_SIZE:100}
+  delivery:
+    simulation:
+      enabled: ${DELIVERY_SIMULATION_ENABLED:false}
+      interval-ms: ${DELIVERY_SIMULATION_INTERVAL_MS:60000}
+      initial-delay-ms: ${DELIVERY_SIMULATION_INITIAL_DELAY_MS:60000}
+      step-delay-seconds: ${DELIVERY_SIMULATION_STEP_DELAY_SECONDS:300}
+      batch-size: ${DELIVERY_SIMULATION_BATCH_SIZE:50}
 
 razorpay:
   key-id: ${RAZORPAY_KEY_ID:}

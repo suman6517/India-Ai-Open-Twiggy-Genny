@@ -23,6 +23,11 @@ twiggy:
       # Keep scheduled work out of the test window; tests invoke the job directly.
       interval-ms: 3600000
       initial-delay-ms: 3600000
+  delivery:
+    simulation:
+      enabled: false
+      interval-ms: 3600000
+      initial-delay-ms: 3600000
 
 razorpay:
   # Test-only sandbox placeholders; never real credentials.

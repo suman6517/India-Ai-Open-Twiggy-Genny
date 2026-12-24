@@ -10,5 +10,9 @@ public interface OrderStatusHistoryRepository extends JpaRepository<OrderStatusH
 
     List<OrderStatusHistory> findByOrderIdOrderByChangedAtAscIdAsc(UUID orderId);
 
+    List<OrderStatusHistory> findByOrderIdOrderByHistorySequenceAsc(UUID orderId);
+
     List<OrderStatusHistory> findByOrderIdInOrderByChangedAtAscIdAsc(Collection<UUID> orderIds);
+
+    List<OrderStatusHistory> findByOrderIdInOrderByHistorySequenceAsc(Collection<UUID> orderIds);
 }

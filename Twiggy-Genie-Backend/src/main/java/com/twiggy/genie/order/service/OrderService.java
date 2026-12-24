@@ -11,6 +11,8 @@ import com.twiggy.genie.order.dto.request.CancelOrderRequest;
 import com.twiggy.genie.order.dto.request.OrderHistoryRequest;
 import com.twiggy.genie.order.dto.response.OrderDetailResponse;
 import com.twiggy.genie.order.dto.response.OrderHistoryResponse;
+import com.twiggy.genie.order.dto.response.OrderStatusHistoryResponse;
+import com.twiggy.genie.order.dto.response.OrderTrackingResponse;
 import com.twiggy.genie.order.mapper.OrderMapper;
 import com.twiggy.genie.order.policy.OrderStatusPolicy;
 import com.twiggy.genie.repository.CheckoutGroupRepository;
@@ -106,10 +108,33 @@ public class OrderService {
         return toDetail(order);
     }
 
+    public OrderTrackingResponse tracking(UUID userId, UUID orderId) {
+        CustomerOrder order = customerOrderRepository
+                .findDetailByIdAndUserId(orderId, userId)
+                .orElseThrow(OrderNotFoundException::new);
+        List<OrderStatusHistoryResponse> history = new ArrayList<>();
+        for (OrderStatusHistory entry : orderStatusHistoryRepository
+                .findByOrderIdOrderByHistorySequenceAsc(orderId)) {
+            history.add(new OrderStatusHistoryResponse(
+                    entry.getFromStatus(),
+                    entry.getToStatus(),
+                    entry.getChangedByType(),
+                    entry.getNote(),
+                    entry.getChangedAt()));
+        }
+        return new OrderTrackingResponse(
+                order.getId(),
+                order.getCheckoutGroup().getId(),
+                order.getRestaurant().getId(),
+                order.getRestaurantNameSnapshot(),
+                order.getStatus(),
+                List.copyOf(history));
+    }
+
     private OrderDetailResponse toDetail(CustomerOrder order) {
         return orderMapper.toDetail(
                 order,
                 orderItemRepository.findByOrderIdOrderByIdAsc(order.getId()),
-                orderStatusHistoryRepository.findByOrderIdOrderByChangedAtAscIdAsc(order.getId()));
+                orderStatusHistoryRepository.findByOrderIdOrderByHistorySequenceAsc(order.getId()));
     }
 }

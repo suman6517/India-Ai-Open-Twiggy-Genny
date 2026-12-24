@@ -2,6 +2,7 @@ package com.twiggy.genie.repository;
 
 import com.twiggy.genie.entity.Restaurant;
 import java.math.BigDecimal;
+import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -32,4 +33,14 @@ public interface RestaurantRepository extends JpaRepository<Restaurant, String> 
             @Param("priceBand") Short priceBand,
             @Param("isOpen") Boolean isOpen,
             Pageable pageable);
+
+    @Query(value = """
+            select exists (
+                select 1 from restaurant_operators
+                where user_id = :userId and restaurant_id = :restaurantId
+            )
+            """, nativeQuery = true)
+    boolean isOperatorForRestaurant(
+            @Param("userId") UUID userId,
+            @Param("restaurantId") String restaurantId);
 }

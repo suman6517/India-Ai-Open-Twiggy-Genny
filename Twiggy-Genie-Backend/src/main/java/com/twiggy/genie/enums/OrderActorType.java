@@ -4,5 +4,6 @@ public enum OrderActorType {
     SYSTEM,
     CUSTOMER,
     ADMIN,
-    MCP_SERVICE
+    MCP_SERVICE,
+    RESTAURANT
 }

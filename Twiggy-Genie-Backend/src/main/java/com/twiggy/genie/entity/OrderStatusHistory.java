@@ -54,6 +54,9 @@ public class OrderStatusHistory {
     @Column(name = "changed_at", nullable = false)
     private Instant changedAt;
 
+    @Column(name = "history_sequence", insertable = false, updatable = false)
+    private Long historySequence;
+
     public OrderStatusHistory(UUID id,
                               CustomerOrder order,
                               OrderStatus fromStatus,

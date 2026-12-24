@@ -117,6 +117,22 @@ public class RefundService {
                 checkoutService.getCheckout(userId, checkoutId), refund);
     }
 
+    /**
+     * Creates a pending refund for an order inside the caller's transaction.
+     * Used by cancellation and restaurant rejection.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RefundPreparation prepareRefundForOrder(CustomerOrder order, String reason) {
+        return prepareRefundForOrder(order, reason, Instant.now());
+    }
+
+    /**
+     * Executes a previously persisted refund outside a database transaction.
+     */
+    public void executePreparedRefund(RefundPreparation preparation, String reason) {
+        executeRefund(preparation, reason);
+    }
+
     public PageResponse<RefundResponse> history(UUID userId, RefundHistoryRequest request) {
         Sort sort = SearchSortResolver.resolve(request.sort(), SORTABLE_FIELDS, DEFAULT_SORT);
         Page<Refund> page = refundRepository.findByUserId(
@@ -463,7 +479,7 @@ public class RefundService {
         return requested == null || requested.isBlank() ? fallback : requested.trim();
     }
 
-    private record RefundPreparation(UUID refundId, long amount, String razorpayPaymentId) {
+    public record RefundPreparation(UUID refundId, long amount, String razorpayPaymentId) {
     }
 
     private record OrderCancelPreparation(UUID orderId, RefundPreparation refund) {

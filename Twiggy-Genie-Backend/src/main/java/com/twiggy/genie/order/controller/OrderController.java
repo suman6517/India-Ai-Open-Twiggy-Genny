@@ -8,6 +8,7 @@ import com.twiggy.genie.order.dto.request.OrderHistoryRequest;
 import com.twiggy.genie.order.dto.response.CheckoutDetailResponse;
 import com.twiggy.genie.order.dto.response.OrderDetailResponse;
 import com.twiggy.genie.order.dto.response.OrderHistoryResponse;
+import com.twiggy.genie.order.dto.response.OrderTrackingResponse;
 import com.twiggy.genie.order.service.OrderService;
 import com.twiggy.genie.refund.dto.response.CheckoutCancellationResponse;
 import com.twiggy.genie.refund.dto.response.OrderCancellationResponse;
@@ -49,6 +50,14 @@ public class OrderController {
         return ResponseEntity.ok(ApiResponse.success(
                 "Order retrieved successfully",
                 orderService.detail(currentUserService.requireUserId(), orderId)));
+    }
+
+    @GetMapping("/orders/{orderId}/tracking")
+    public ResponseEntity<ApiResponse<OrderTrackingResponse>> tracking(
+            @PathVariable UUID orderId) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Order tracking retrieved successfully",
+                orderService.tracking(currentUserService.requireUserId(), orderId)));
     }
 
     @GetMapping("/checkouts/{checkoutId}")

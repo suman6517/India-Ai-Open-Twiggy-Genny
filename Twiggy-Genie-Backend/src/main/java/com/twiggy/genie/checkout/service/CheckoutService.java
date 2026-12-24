@@ -194,7 +194,7 @@ public class CheckoutService {
         }
         List<OrderItem> allItems = orderItemRepository.findByOrderIdInOrderByIdAsc(orderIds);
         List<OrderStatusHistory> allHistory =
-                orderStatusHistoryRepository.findByOrderIdInOrderByChangedAtAscIdAsc(orderIds);
+                orderStatusHistoryRepository.findByOrderIdInOrderByHistorySequenceAsc(orderIds);
 
         Map<UUID, List<OrderItem>> itemsByOrder = new HashMap<>();
         for (OrderItem item : allItems) {
