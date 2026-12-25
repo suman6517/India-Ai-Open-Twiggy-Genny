@@ -15,6 +15,10 @@ def test_settings_defaults() -> None:
     assert settings.stateless_http is False
     assert settings.json_response is False
     assert settings.log_level == "INFO"
+    assert str(settings.backend_base_url) == "http://127.0.0.1:8080/"
+    assert settings.backend_timeout_seconds == 10.0
+    assert settings.backend_max_connections == 100
+    assert settings.backend_max_keepalive_connections == 20
 
 
 def test_settings_load_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -47,3 +51,17 @@ def test_settings_rejects_invalid_log_level(monkeypatch: pytest.MonkeyPatch) -> 
 
     with pytest.raises(ValidationError):
         load_settings()
+
+
+def test_settings_load_backend_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MCP_BACKEND_BASE_URL", "http://backend.local:9000")
+    monkeypatch.setenv("MCP_BACKEND_TIMEOUT_SECONDS", "5.5")
+    monkeypatch.setenv("MCP_BACKEND_MAX_CONNECTIONS", "50")
+    monkeypatch.setenv("MCP_BACKEND_MAX_KEEPALIVE_CONNECTIONS", "10")
+
+    settings = load_settings()
+
+    assert str(settings.backend_base_url) == "http://backend.local:9000/"
+    assert settings.backend_timeout_seconds == 5.5
+    assert settings.backend_max_connections == 50
+    assert settings.backend_max_keepalive_connections == 10

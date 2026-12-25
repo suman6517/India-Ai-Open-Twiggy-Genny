@@ -8,7 +8,9 @@ from contextlib import asynccontextmanager
 
 from fastmcp import FastMCP
 
+from mcp_server.clients.backend_client import BackendApiClient
 from mcp_server.config.settings import Settings
+from mcp_server.server.middleware import AuthContextMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -19,15 +21,51 @@ SERVER_INSTRUCTIONS = (
 )
 
 
+def create_backend_client(settings: Settings) -> BackendApiClient:
+    """Create a backend API client from application settings."""
+
+    return BackendApiClient(
+        base_url=str(settings.backend_base_url),
+        timeout_seconds=settings.backend_timeout_seconds,
+        max_connections=settings.backend_max_connections,
+        max_keepalive_connections=settings.backend_max_keepalive_connections,
+    )
+
+
 @asynccontextmanager
-async def app_lifespan(_server: FastMCP) -> AsyncIterator[dict[str, object]]:
+async def app_lifespan(
+    _server: FastMCP,
+    *,
+    backend_client: BackendApiClient,
+) -> AsyncIterator[dict[str, object]]:
     """Manage application startup and shutdown resources."""
 
     logger.info("mcp_server_startup")
     try:
-        yield {"status": "ready"}
+        await backend_client.start()
+        logger.info("backend_client_started")
+    except Exception:
+        logger.exception("backend_client_startup_failed")
+        try:
+            await backend_client.close()
+        except Exception:
+            logger.exception("backend_client_startup_cleanup_failed")
+        raise
+
+    try:
+        yield {"status": "ready", "backend_client": backend_client}
+    except Exception:
+        logger.exception("mcp_server_runtime_failure")
+        raise
     finally:
-        logger.info("mcp_server_shutdown")
+        try:
+            await backend_client.close()
+            logger.info("backend_client_closed")
+        except Exception:
+            logger.exception("backend_client_shutdown_failed")
+            raise
+        finally:
+            logger.info("mcp_server_shutdown")
 
 
 def create_mcp(settings: Settings) -> FastMCP:
@@ -37,9 +75,16 @@ def create_mcp(settings: Settings) -> FastMCP:
     server composition. Transport binding is configured by the CLI entrypoint.
     """
 
-    _ = settings
+    backend_client = create_backend_client(settings)
+
+    @asynccontextmanager
+    async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, object]]:
+        async with app_lifespan(server, backend_client=backend_client) as context:
+            yield context
+
     return FastMCP(
         name=SERVER_NAME,
         instructions=SERVER_INSTRUCTIONS,
-        lifespan=app_lifespan,
+        lifespan=lifespan,
+        middleware=[AuthContextMiddleware()],
     )

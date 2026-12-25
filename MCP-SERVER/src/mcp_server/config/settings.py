@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, HttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"]
@@ -33,6 +33,25 @@ class Settings(BaseSettings):
         description="Use JSON responses for Streamable HTTP.",
     )
     log_level: LogLevel = Field(default="INFO", description="Application log level.")
+    backend_base_url: HttpUrl = Field(
+        default=HttpUrl("http://127.0.0.1:8080"),
+        description="Base URL for the Twiggy Genie Spring Boot backend.",
+    )
+    backend_timeout_seconds: float = Field(
+        default=10.0,
+        gt=0.0,
+        description="HTTP timeout (seconds) for backend requests.",
+    )
+    backend_max_connections: int = Field(
+        default=100,
+        ge=1,
+        description="Maximum HTTP connections in the backend client pool.",
+    )
+    backend_max_keepalive_connections: int = Field(
+        default=20,
+        ge=0,
+        description="Maximum keep-alive connections in the backend client pool.",
+    )
 
     @field_validator("path")
     @classmethod
