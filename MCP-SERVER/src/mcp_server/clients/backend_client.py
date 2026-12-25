@@ -147,6 +147,45 @@ class BackendApiClient:
 
         return await self.request("DELETE", path, token=token, json=json)
 
+    async def get_restaurants(
+        self,
+        *,
+        token: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Fetch restaurants from the verified backend endpoint."""
+
+        return await self.get("/api/v1/restaurants", token=token, params=params)
+
+    async def get_restaurant_dishes(
+        self,
+        *,
+        restaurant_id: str,
+        token: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Fetch dishes for a restaurant from the verified backend endpoint."""
+
+        return await self.get(
+            f"/api/v1/restaurants/{restaurant_id}/dishes",
+            token=token,
+            params=params,
+        )
+
+    async def add_cart_item(
+        self,
+        *,
+        token: str,
+        json: Mapping[str, Any],
+    ) -> Any:
+        """Add an item to the authenticated user's cart.
+
+        This calls a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.post("/api/v1/cart/items", token=token, json=json)
+
     def _handle_response(self, response: httpx.Response) -> Any:
         payload = self._parse_payload(response)
 

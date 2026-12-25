@@ -312,6 +312,47 @@ def test_backend_client_closes_underlying_client() -> None:
     assert client.is_started is False
 
 
+def test_backend_client_add_cart_item_posts_to_verified_endpoint() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["authorization"] = request.headers.get("authorization")
+        seen["body"] = request.content.decode("utf-8")
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "message": "Item added to cart successfully",
+                "data": {"id": "11111111-1111-1111-1111-111111111111"},
+            },
+        )
+
+    async def _run() -> object:
+        async with BackendApiClient(
+            base_url="http://backend.test",
+            timeout_seconds=5.0,
+            max_connections=10,
+            max_keepalive_connections=5,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            return await client.add_cart_item(
+                token="token-a",
+                json={"dishId": "d1", "quantity": 2},
+            )
+
+    payload = asyncio.run(_run())
+
+    assert seen["method"] == "POST"
+    assert seen["path"] == "/api/v1/cart/items"
+    assert seen["authorization"] == "Bearer token-a"
+    assert '"dishId":"d1"' in str(seen["body"])
+    assert '"quantity":2' in str(seen["body"])
+    assert isinstance(payload, dict)
+    assert payload["success"] is True
+
+
 def test_backend_client_rejects_requests_when_not_started() -> None:
     client = BackendApiClient(
         base_url="http://backend.test",
@@ -347,3 +388,52 @@ def test_backend_client_handles_invalid_json_success_response() -> None:
                 await client.get("/api/v1/cart", token="token-a")
 
     asyncio.run(_run())
+
+
+def test_backend_client_get_restaurant_dishes_hits_verified_endpoint() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["params"] = dict(request.url.params)
+        seen["authorization"] = request.headers.get("authorization")
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "message": "ok",
+                "data": {
+                    "content": [],
+                    "page": 0,
+                    "size": 20,
+                    "totalElements": 0,
+                    "totalPages": 0,
+                    "first": True,
+                    "last": True,
+                },
+            },
+        )
+
+    async def _run() -> None:
+        async with BackendApiClient(
+            base_url="http://backend.test",
+            timeout_seconds=5.0,
+            max_connections=10,
+            max_keepalive_connections=5,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            await client.get_restaurant_dishes(
+                restaurant_id="r1",
+                token="token-menu",
+                params={"page": 0, "size": 20},
+            )
+
+    asyncio.run(_run())
+
+    assert seen == {
+        "method": "GET",
+        "path": "/api/v1/restaurants/r1/dishes",
+        "params": {"page": "0", "size": "20"},
+        "authorization": "Bearer token-menu",
+    }

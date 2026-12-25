@@ -18,6 +18,8 @@ def test_create_mcp_returns_configured_server() -> None:
     assert isinstance(mcp, FastMCP)
     assert mcp.name == SERVER_NAME
     assert mcp.instructions == SERVER_INSTRUCTIONS
+    assert "untrusted" in SERVER_INSTRUCTIONS.lower()
+    assert "dietary" in SERVER_INSTRUCTIONS.lower()
 
 
 def test_app_lifespan_starts_and_closes_backend_client() -> None:
