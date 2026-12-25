@@ -186,6 +186,30 @@ class BackendApiClient:
 
         return await self.post("/api/v1/cart/items", token=token, json=json)
 
+    async def get_cart(self, *, token: str) -> Any:
+        """Fetch the authenticated user's cart.
+
+        The backend returns the active cart or an empty cart response when none
+        exists. No automatic retry is performed.
+        """
+
+        return await self.get("/api/v1/cart", token=token)
+
+    async def preview_checkout(
+        self,
+        *,
+        token: str,
+        json: Mapping[str, Any],
+    ) -> Any:
+        """Preview checkout for the authenticated user's active cart.
+
+        This is a POST endpoint that creates a time-limited confirmation record
+        on the backend. Callers must not retry automatically on ambiguous
+        failures.
+        """
+
+        return await self.post("/api/v1/checkout/preview", token=token, json=json)
+
     def _handle_response(self, response: httpx.Response) -> Any:
         payload = self._parse_payload(response)
 

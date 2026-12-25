@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from mcp_server.schemas.cart import AddToCartInput
+from mcp_server.schemas.cart import AddToCartInput, CartOutput, ViewCartInput
 
 
 def test_add_to_cart_input_accepts_valid_payload() -> None:
@@ -35,3 +35,31 @@ def test_add_to_cart_input_rejects_invalid_quantity(quantity: object) -> None:
 def test_add_to_cart_input_rejects_extra_fields() -> None:
     with pytest.raises(ValidationError):
         AddToCartInput.model_validate({"dishId": "d1", "quantity": 1, "userId": "u1"})
+
+
+def test_view_cart_input_accepts_empty_payload() -> None:
+    model = ViewCartInput()
+    assert model.model_dump() == {}
+
+
+def test_view_cart_input_rejects_extra_fields() -> None:
+    with pytest.raises(ValidationError):
+        ViewCartInput.model_validate({"userId": "u1"})
+
+
+def test_cart_output_accepts_empty_cart_with_null_id() -> None:
+    model = CartOutput.model_validate(
+        {
+            "id": None,
+            "status": "ACTIVE",
+            "restaurantGroups": [],
+            "subtotal": 0.0,
+            "totalItems": 0,
+            "totalRestaurants": 0,
+        }
+    )
+
+    assert model.id is None
+    assert model.status == "ACTIVE"
+    assert model.totalItems == 0
+    assert model.restaurantGroups == []

@@ -36,6 +36,13 @@ class AddToCartInput(StrictInputModel):
         return {"dishId": self.dishId, "quantity": self.quantity}
 
 
+class ViewCartInput(StrictInputModel):
+    """Input for viewing the authenticated user's cart.
+
+    No fields are required. The backend identifies the user from the bearer token.
+    """
+
+
 class CartItem(BaseModel):
     """A cart line item returned by the backend."""
 
@@ -61,11 +68,15 @@ class CartRestaurantGroup(BaseModel):
 
 
 class CartOutput(BaseModel):
-    """Structured cart output for cart tools."""
+    """Structured cart output for cart tools.
+
+    ``id`` may be null when no active cart exists and the backend returns an
+    empty cart response.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
-    id: UUID
+    id: UUID | None = None
     status: str
     restaurantGroups: list[CartRestaurantGroup]
     subtotal: Decimal

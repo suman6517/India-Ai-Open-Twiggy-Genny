@@ -437,3 +437,88 @@ def test_backend_client_get_restaurant_dishes_hits_verified_endpoint() -> None:
         "params": {"page": "0", "size": "20"},
         "authorization": "Bearer token-menu",
     }
+
+
+def test_backend_client_get_cart_calls_verified_endpoint() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["authorization"] = request.headers.get("authorization")
+        return httpx.Response(200, json={"success": True, "message": "ok", "data": {}})
+
+    async def _run() -> None:
+        async with BackendApiClient(
+            base_url="http://backend.test",
+            timeout_seconds=5.0,
+            max_connections=10,
+            max_keepalive_connections=5,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            await client.get_cart(token="token-cart")
+
+    asyncio.run(_run())
+
+    assert seen == {
+        "method": "GET",
+        "path": "/api/v1/cart",
+        "authorization": "Bearer token-cart",
+    }
+
+
+def test_backend_client_preview_checkout_calls_verified_endpoint() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["authorization"] = request.headers.get("authorization")
+        seen["body"] = request.content.decode("utf-8")
+        return httpx.Response(200, json={"success": True, "message": "ok", "data": {}})
+
+    async def _run() -> None:
+        async with BackendApiClient(
+            base_url="http://backend.test",
+            timeout_seconds=5.0,
+            max_connections=10,
+            max_keepalive_connections=5,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            await client.preview_checkout(
+                token="token-preview",
+                json={"addressId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},
+            )
+
+    asyncio.run(_run())
+
+    assert seen["method"] == "POST"
+    assert seen["path"] == "/api/v1/checkout/preview"
+    assert seen["authorization"] == "Bearer token-preview"
+    assert '"addressId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"' in str(seen["body"])
+
+
+def test_backend_client_preview_checkout_does_not_retry_on_timeout() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    async def _run() -> None:
+        async with BackendApiClient(
+            base_url="http://backend.test",
+            timeout_seconds=0.01,
+            max_connections=10,
+            max_keepalive_connections=5,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            with pytest.raises(BackendTimeoutError):
+                await client.preview_checkout(
+                    token="token-preview",
+                    json={"addressId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"},
+                )
+
+    asyncio.run(_run())
+    assert calls == 1
