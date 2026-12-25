@@ -7,9 +7,12 @@ import com.twiggy.genie.config.ModelMapperConfig;
 import com.twiggy.genie.entity.Restaurant;
 import com.twiggy.genie.restaurant.dto.response.RestaurantDetailResponse;
 import com.twiggy.genie.restaurant.dto.response.RestaurantSummaryResponse;
+import com.twiggy.genie.restaurant.service.RestaurantOpenStatusCalculator;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.modelmapper.ModelMapper;
@@ -17,13 +20,16 @@ import org.modelmapper.ModelMapper;
 class RestaurantMapperTest {
 
     private static final Instant NOW = Instant.parse("2026-02-01T10:00:00Z");
+    // 19:00 UTC - inside the 18:00-02:00 overnight window used by fixtures.
+    private static final Clock FIXED_CLOCK =
+            Clock.fixed(Instant.parse("2026-02-01T19:00:00Z"), ZoneOffset.UTC);
 
     private RestaurantMapper restaurantMapper;
 
     @BeforeEach
     void setUp() {
         ModelMapper modelMapper = new ModelMapperConfig().modelMapper();
-        restaurantMapper = new RestaurantMapper(modelMapper);
+        restaurantMapper = new RestaurantMapper(modelMapper, new RestaurantOpenStatusCalculator(FIXED_CLOCK));
     }
 
     @Test
@@ -70,16 +76,17 @@ class RestaurantMapperTest {
     @Test
     void canBeCreatedTwiceAgainstTheSharedModelMapper() {
         ModelMapper shared = new ModelMapperConfig().modelMapper();
-        new RestaurantMapper(shared);
+        RestaurantOpenStatusCalculator calc = new RestaurantOpenStatusCalculator(FIXED_CLOCK);
+        new RestaurantMapper(shared, calc);
 
-        assertThatCode(() -> new RestaurantMapper(shared))
+        assertThatCode(() -> new RestaurantMapper(shared, calc))
                 .doesNotThrowAnyException();
     }
 
     @Test
     void mappingDoesNotMutateSharedConfigurationAfterStartup() {
         ModelMapper shared = new ModelMapperConfig().modelMapper();
-        RestaurantMapper mapper = new RestaurantMapper(shared);
+        RestaurantMapper mapper = new RestaurantMapper(shared, new RestaurantOpenStatusCalculator(FIXED_CLOCK));
         int typeMapsAfterStartup = shared.getTypeMaps().size();
 
         mapper.toSummary(restaurant());

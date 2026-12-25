@@ -1,6 +1,7 @@
 package com.twiggy.genie.config;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -11,6 +12,7 @@ public class SchedulingConfig {
 
     @Bean
     public Clock clock() {
-        return Clock.systemUTC();
+        // Restaurant opening hours are evaluated in India local time.
+        return Clock.system(ZoneId.of("Asia/Kolkata"));
     }
 }

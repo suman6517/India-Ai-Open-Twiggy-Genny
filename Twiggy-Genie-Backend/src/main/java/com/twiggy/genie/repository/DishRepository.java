@@ -74,4 +74,12 @@ public interface DishRepository extends JpaRepository<Dish, String> {
     @EntityGraph(attributePaths = {"restaurant", "allergens"})
     @Query("select d from Dish d where d.id = :id")
     Optional<Dish> findDetailById(@Param("id") String id);
+
+    @Query("""
+            select d.restaurant.id as restaurantId, min(d.prepMinutes) as minPrepMinutes
+            from Dish d
+            where d.isAvailable = true and d.restaurant.id in :restaurantIds
+            group by d.restaurant.id
+            """)
+    List<Object[]> findMinAvailablePrepMinutesByRestaurantIds(@Param("restaurantIds") Collection<String> restaurantIds);
 }

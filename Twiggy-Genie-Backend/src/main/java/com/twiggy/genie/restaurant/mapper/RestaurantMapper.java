@@ -19,9 +19,12 @@ import org.springframework.stereotype.Component;
 public class RestaurantMapper {
 
     private final ModelMapper modelMapper;
+    private final com.twiggy.genie.restaurant.service.RestaurantOpenStatusCalculator openStatusCalculator;
 
-    public RestaurantMapper(ModelMapper modelMapper) {
+    public RestaurantMapper(ModelMapper modelMapper,
+                            com.twiggy.genie.restaurant.service.RestaurantOpenStatusCalculator openStatusCalculator) {
         this.modelMapper = modelMapper;
+        this.openStatusCalculator = openStatusCalculator;
         TypeMap<Restaurant, RestaurantSummaryResponse> summaryTypeMap =
                 modelMapper.getTypeMap(Restaurant.class, RestaurantSummaryResponse.class);
         if (summaryTypeMap == null) {
@@ -47,7 +50,10 @@ public class RestaurantMapper {
         return modelMapper.map(restaurant, RestaurantDetailResponse.class);
     }
 
-    private static RestaurantSummaryResponse toSummaryValue(Restaurant restaurant) {
+    private RestaurantSummaryResponse toSummaryValue(Restaurant restaurant) {
+        boolean openNow = openStatusCalculator.isOpenNow(
+                restaurant.isOpen(),
+                restaurant.getOpenTime(), restaurant.getCloseTime(), restaurant.isClosesNextDay());
         return new RestaurantSummaryResponse(
                 restaurant.getId(),
                 restaurant.getName(),
@@ -55,25 +61,28 @@ public class RestaurantMapper {
                 restaurant.getCuisine(),
                 restaurant.getRating(),
                 restaurant.getPriceBand(),
-                restaurant.isOpen(),
+                openNow,
                 restaurant.getOpenHours(),
                 restaurant.getOpenTime(),
                 restaurant.getCloseTime(),
                 restaurant.isClosesNextDay());
     }
 
-    private static RestaurantDetailResponse toDetailValue(Restaurant restaurant) {
+    private RestaurantDetailResponse toDetailValue(Restaurant restaurant) {
+        boolean openNow = openStatusCalculator.isOpenNow(
+                restaurant.isOpen(),
+                restaurant.getOpenTime(), restaurant.getCloseTime(), restaurant.isClosesNextDay());
         return new RestaurantDetailResponse(
                 restaurant.getId(),
                 restaurant.getName(),
                 restaurant.getCity(),
                 restaurant.getCuisine(),
-                restaurant.getDescription(),
+                com.twiggy.genie.util.TextSanitizer.sanitizeExternalText(restaurant.getDescription()),
                 restaurant.getLat(),
                 restaurant.getLng(),
                 restaurant.getRating(),
                 restaurant.getPriceBand(),
-                restaurant.isOpen(),
+                openNow,
                 restaurant.getOpenHours(),
                 restaurant.getOpenTime(),
                 restaurant.getCloseTime(),

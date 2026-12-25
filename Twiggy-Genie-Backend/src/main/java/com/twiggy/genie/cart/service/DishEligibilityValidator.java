@@ -8,6 +8,7 @@ import com.twiggy.genie.enums.Allergen;
 import com.twiggy.genie.enums.DietType;
 import com.twiggy.genie.enums.VegType;
 import com.twiggy.genie.exception.CartBusinessException;
+import com.twiggy.genie.restaurant.service.RestaurantOpenStatusCalculator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -20,9 +21,17 @@ import org.springframework.stereotype.Component;
 @Component
 public class DishEligibilityValidator {
 
+    private final RestaurantOpenStatusCalculator openStatusCalculator;
+
+    public DishEligibilityValidator(RestaurantOpenStatusCalculator openStatusCalculator) {
+        this.openStatusCalculator = openStatusCalculator;
+    }
+
     public void validate(AppUser user, UserProfile profile, Dish dish) {
         Restaurant restaurant = dish.getRestaurant();
-        if (!restaurant.isOpen()) {
+        if (!openStatusCalculator.isOpenNow(
+                restaurant.isOpen(),
+                restaurant.getOpenTime(), restaurant.getCloseTime(), restaurant.isClosesNextDay())) {
             throw new CartBusinessException("Restaurant is currently closed");
         }
         if (!dish.isAvailable()) {

@@ -12,8 +12,10 @@ import com.twiggy.genie.enums.UserRole;
 import com.twiggy.genie.repository.AppUserRepository;
 import com.twiggy.genie.repository.RestaurantRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,11 +32,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
+
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -65,10 +70,15 @@ class RestaurantDiscoveryIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbcTemplate;
 
+    @MockitoBean
+    private Clock clock;
+
     private String accessToken;
 
     @BeforeEach
     void setUp() throws Exception {
+        when(clock.instant()).thenReturn(Instant.parse("2026-02-01T19:00:00Z"));
+        when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         jdbcTemplate.execute("""
                 TRUNCATE TABLE order_item_allergens, order_status_history, order_items,
                     customer_orders, cart_items, carts, dish_allergens, dishes, restaurants,

@@ -227,25 +227,26 @@ class RepositoryIntegrationTest {
         persistRestaurant("RR0004", "RepoCityB", "North Indian", true, "4.7", NOW.plusSeconds(3));
         persistRestaurant("RR0005", "RepoCityB", "Italian", false, "4.0", NOW.plusSeconds(4));
 
+        java.time.LocalTime now = java.time.LocalTime.of(12, 0);
         Page<Restaurant> firstPage = restaurantRepository.search(
-                null, null, null, null, null, true, PageRequest.of(0, 2, Sort.by("id")));
+                null, null, null, null, null, true, now, null, PageRequest.of(0, 2, Sort.by("id")));
         assertThat(firstPage.getTotalElements()).isEqualTo(3);
         assertThat(firstPage.getTotalPages()).isEqualTo(2);
         assertThat(firstPage.getContent()).extracting(Restaurant::getId).containsExactly("RR0001", "RR0002");
         assertThat(restaurantRepository.search(
-                null, null, null, null, null, true, PageRequest.of(1, 2, Sort.by("id"))).getContent())
+                null, null, null, null, null, true, now, null, PageRequest.of(1, 2, Sort.by("id"))).getContent())
                 .extracting(Restaurant::getId).containsExactly("RR0004");
 
         assertThat(restaurantRepository.search(
-                null, "RepoCityA", null, null, null, null, FIRST_PAGE).getTotalElements()).isEqualTo(3);
+                null, "RepoCityA", null, null, null, null, now, null, FIRST_PAGE).getTotalElements()).isEqualTo(3);
         assertThat(restaurantRepository.search(
-                null, "RepoCityA", null, null, null, true, FIRST_PAGE).getContent())
+                null, "RepoCityA", null, null, null, true, now, null, FIRST_PAGE).getContent())
                 .extracting(Restaurant::getId).containsExactly("RR0001", "RR0002");
         assertThat(restaurantRepository.search(
-                null, "RepoCityA", "North Indian", null, null, true, FIRST_PAGE).getContent())
+                null, "RepoCityA", "North Indian", null, null, true, now, null, FIRST_PAGE).getContent())
                 .extracting(Restaurant::getId).containsExactly("RR0001");
         assertThat(restaurantRepository.search(
-                null, "UnknownCity", null, null, null, null, FIRST_PAGE)).isEmpty();
+                null, "UnknownCity", null, null, null, null, now, null, FIRST_PAGE)).isEmpty();
     }
 
     @Test
