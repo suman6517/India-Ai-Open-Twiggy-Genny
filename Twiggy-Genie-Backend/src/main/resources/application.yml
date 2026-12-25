@@ -39,11 +39,6 @@ twiggy:
     delivery-fee-per-restaurant: ${DELIVERY_FEE_PER_RESTAURANT:40.00}
     tax-rate: ${TAX_RATE:0.05}
     currency: ${CURRENCY:INR}
-  payments:
-    expiry:
-      interval-ms: ${PAYMENT_EXPIRY_INTERVAL_MS:60000}
-      initial-delay-ms: ${PAYMENT_EXPIRY_INITIAL_DELAY_MS:60000}
-      batch-size: ${PAYMENT_EXPIRY_BATCH_SIZE:100}
   delivery:
     simulation:
       enabled: ${DELIVERY_SIMULATION_ENABLED:false}
@@ -52,11 +47,10 @@ twiggy:
       step-delay-seconds: ${DELIVERY_SIMULATION_STEP_DELAY_SECONDS:300}
       batch-size: ${DELIVERY_SIMULATION_BATCH_SIZE:50}
 
-razorpay:
-  key-id: ${RAZORPAY_KEY_ID:}
-  key-secret: ${RAZORPAY_KEY_SECRET:}
-  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
-  base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com}
+  eval:
+    # Explicitly enable only in development/evaluation environments.
+    enabled: ${EVAL_TOKEN_ENABLED:false}
+
 
 logging:
   level:

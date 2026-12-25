@@ -1,6 +1,7 @@
 package com.twiggy.genie.checkout.controller;
 
 import com.twiggy.genie.checkout.dto.request.CheckoutRequest;
+import com.twiggy.genie.checkout.dto.request.PlaceOrderRequest;
 import com.twiggy.genie.checkout.dto.response.CheckoutPreviewResponse;
 import com.twiggy.genie.checkout.service.CheckoutService;
 import com.twiggy.genie.dto.response.ApiResponse;
@@ -32,9 +33,9 @@ public class CheckoutController {
 
     @PostMapping("/confirm")
     public ResponseEntity<ApiResponse<CheckoutDetailResponse>> confirm(
-            @Valid @RequestBody CheckoutRequest request) {
+            @Valid @RequestBody PlaceOrderRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
-                "Checkout confirmed successfully",
-                checkoutService.confirm(currentUserService.requireUserId(), request.addressId())));
+                "Order placed successfully",
+                checkoutService.placeOrder(currentUserService.requireUserId(), request)));
     }
 }

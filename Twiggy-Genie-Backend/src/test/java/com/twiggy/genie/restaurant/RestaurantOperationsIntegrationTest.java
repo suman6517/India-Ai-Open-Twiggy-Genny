@@ -17,15 +17,12 @@ import com.twiggy.genie.entity.CustomerOrder;
 import com.twiggy.genie.entity.Dish;
 import com.twiggy.genie.entity.OrderItem;
 import com.twiggy.genie.entity.OrderStatusHistory;
-import com.twiggy.genie.entity.PaymentAttempt;
 import com.twiggy.genie.entity.Restaurant;
 import com.twiggy.genie.enums.OrderActorType;
 import com.twiggy.genie.enums.OrderStatus;
 import com.twiggy.genie.enums.PaymentStatus;
 import com.twiggy.genie.exception.InvalidOrderStateException;
 import com.twiggy.genie.enums.VegType;
-import com.twiggy.genie.payment.RazorpayClient;
-import com.twiggy.genie.payment.RazorpayClient.RazorpayRefund;
 import com.twiggy.genie.repository.AppUserRepository;
 import com.twiggy.genie.restaurant.service.RestaurantOrderService;
 import com.twiggy.genie.support.IntegrationTestSupport;
@@ -94,8 +91,6 @@ class RestaurantOperationsIntegrationTest {
     @Autowired private AppUserRepository appUserRepository;
     @Autowired private RestaurantOrderService restaurantOrderService;
     @Autowired private DeliverySimulationJob deliverySimulationJob;
-
-    @MockitoBean private RazorpayClient razorpayClient;
 
     private Session operator;
     private Session customer;
@@ -198,19 +193,8 @@ class RestaurantOperationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Rejecting a paid order creates one pending refund")
-    void rejectionCreatesRefund() throws Exception {
-        AppUser customerUser = appUserRepository.findById(customer.userId()).orElseThrow();
-        createPaidAttempt(uuid(820), customerUser, 14500L);
-        doAnswer(invocation -> new RazorpayRefund(
-                "rfnd_test_rejection",
-                invocation.getArgument(0),
-                ((Number) invocation.getArgument(1)).longValue(),
-                "INR",
-                "pending"))
-                .when(razorpayClient)
-                .createRefund(anyString(), anyLong(), anyString(), anyString());
-
+    @DisplayName("Rejecting a payment-free order does not create an artificial refund")
+    void rejectionCreatesNoArtificialRefund() throws Exception {
         mockMvc.perform(post("/api/v1/restaurants/R001/orders/" + rejectableOrder + "/reject")
                         .header(HttpHeaders.AUTHORIZATION, operator.bearer())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -219,11 +203,7 @@ class RestaurantOperationsIntegrationTest {
                 .andExpect(jsonPath("$.data.status").value("REJECTED"));
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM refunds", Long.class))
-                .isEqualTo(1);
-        assertThat(jdbcTemplate.queryForObject("SELECT amount FROM refunds", Long.class))
-                .isEqualTo(14500L);
-        assertThat(jdbcTemplate.queryForObject("SELECT status FROM refunds", String.class))
-                .isEqualTo("PENDING");
+                .isZero();
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT changed_by_type FROM order_status_history
                 WHERE order_id = ? ORDER BY history_sequence DESC LIMIT 1
@@ -377,18 +357,6 @@ class RestaurantOperationsIntegrationTest {
                 UPDATE customer_orders SET updated_at = NOW() - INTERVAL '10 minutes'
                 WHERE id = ?
                 """, orderId);
-    }
-
-    private void createPaidAttempt(UUID groupId, AppUser user, long amount) {
-        transactionTemplate.executeWithoutResult(status -> {
-            CheckoutGroup group = entityManager.find(CheckoutGroup.class, groupId);
-            PaymentAttempt attempt = new PaymentAttempt(
-                    UUID.randomUUID(), group, user, amount, "INR", PaymentStatus.PAID,
-                    NOW, NOW);
-            attempt.attachRazorpayOrderId("order_test_" + UUID.randomUUID(), NOW);
-            attempt.markPaid("pay_test_" + UUID.randomUUID(), NOW);
-            entityManager.persist(attempt);
-        });
     }
 
     private UUID createSingleOrder(UUID orderId, UUID groupId, AppUser user,

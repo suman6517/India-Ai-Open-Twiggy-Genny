@@ -18,19 +18,12 @@ twiggy:
     jwt:
       # Test-only signing material. Production must supply JWT_SECRET instead.
       secret: dHdpZ2d5LWdlbmllLXRlc3Qtb25seS1qd3Qtc2VjcmV0LTAxMjM0NTY3ODlhYmNkZWY=
-  payments:
-    expiry:
-      # Keep scheduled work out of the test window; tests invoke the job directly.
-      interval-ms: 3600000
-      initial-delay-ms: 3600000
   delivery:
     simulation:
       enabled: false
       interval-ms: 3600000
       initial-delay-ms: 3600000
 
-razorpay:
-  # Test-only sandbox placeholders; never real credentials.
-  key-id: rzp_test_testonly
-  key-secret: test-only-razorpay-secret
-  webhook-secret: test-only-webhook-secret
+  eval:
+    enabled: true
+

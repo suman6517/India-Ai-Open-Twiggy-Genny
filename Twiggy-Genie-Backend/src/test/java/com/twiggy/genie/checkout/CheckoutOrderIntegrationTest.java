@@ -2,11 +2,7 @@ package com.twiggy.genie.checkout;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,31 +11,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.twiggy.genie.cart.dto.request.AddCartItemRequest;
 import com.twiggy.genie.cart.service.CartService;
 import com.twiggy.genie.checkout.service.CheckoutService;
-import com.twiggy.genie.config.RazorpayProperties;
-import com.twiggy.genie.entity.AppUser;
-import com.twiggy.genie.entity.DeliveryAddress;
 import com.twiggy.genie.entity.Dish;
+import com.twiggy.genie.entity.AppUser;
 import com.twiggy.genie.entity.Restaurant;
 import com.twiggy.genie.enums.Allergen;
-import com.twiggy.genie.exception.CheckoutConflictException;
-import com.twiggy.genie.payment.RazorpayClient;
-import com.twiggy.genie.payment.RazorpayClient.RazorpayOrder;
-import com.twiggy.genie.payment.RazorpayClient.RazorpayPayment;
-import com.twiggy.genie.payment.RazorpayClient.RazorpayRefund;
 import com.twiggy.genie.enums.VegType;
+import com.twiggy.genie.exception.CheckoutConflictException;
 import com.twiggy.genie.order.dto.response.CheckoutDetailResponse;
-import com.twiggy.genie.repository.AppUserRepository;
-import com.twiggy.genie.repository.DeliveryAddressRepository;
 import com.twiggy.genie.repository.OrderItemRepository;
+import com.twiggy.genie.repository.RestaurantRepository;
+import com.twiggy.genie.repository.DishRepository;
 import com.twiggy.genie.support.IntegrationTestSupport;
 import com.twiggy.genie.support.IntegrationTestSupport.Session;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,17 +54,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -109,13 +93,13 @@ class CheckoutOrderIntegrationTest {
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private CartService cartService;
     @Autowired private CheckoutService checkoutService;
-    @Autowired private AppUserRepository appUserRepository;
-    @Autowired private DeliveryAddressRepository deliveryAddressRepository;
+    @Autowired private com.twiggy.genie.repository.AppUserRepository appUserRepository;
+    @Autowired private com.twiggy.genie.repository.DeliveryAddressRepository deliveryAddressRepository;
     @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private RestaurantRepository restaurantRepository;
+    @Autowired private DishRepository dishRepository;
 
     @MockitoSpyBean private OrderItemRepository orderItemRepository;
-    @MockitoBean private RazorpayClient razorpayClient;
-    @Autowired private RazorpayProperties razorpayProperties;
 
     private Session session;
     private UUID addressId;
@@ -132,14 +116,6 @@ class CheckoutOrderIntegrationTest {
         otherSession = IntegrationTestSupport.registerAndLogin(
                 mockMvc, objectMapper, "other-checkout@example.com");
         otherAddressId = createAddress(otherSession.userId(), "99 Other Road");
-        doAnswer(invocation -> new RazorpayRefund(
-                "rfnd_test_" + UUID.randomUUID(),
-                invocation.getArgument(0),
-                ((Number) invocation.getArgument(1)).longValue(),
-                "INR",
-                "pending"))
-                .when(razorpayClient)
-                .createRefund(anyString(), anyLong(), anyString(), anyString());
     }
 
     @Test
@@ -159,8 +135,6 @@ class CheckoutOrderIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Address not found"));
         mockMvc.perform(previewRequest(otherAddressId))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(confirmRequest(otherAddressId))
                 .andExpect(status().isNotFound());
     }
 
@@ -185,6 +159,8 @@ class CheckoutOrderIntegrationTest {
         assertThat(data.get("taxes").decimalValue()).isEqualByComparingTo("52.50");
         assertThat(data.get("grandTotal").decimalValue()).isEqualByComparingTo("1222.50");
         assertThat(data.get("confirmationRequired").asBoolean()).isFalse();
+        assertThat(data.get("confirmationId").asString()).isNotBlank();
+        assertThat(data.get("confirmationExpiresAt").asString()).isNotBlank();
         assertThat(data.get("restaurantGroups").get(0).get("items").get(0)
                 .get("quantity").asInt()).isEqualTo(2);
         assertThat(data.get("restaurantGroups").get(0).get("items").get(0)
@@ -205,6 +181,7 @@ class CheckoutOrderIntegrationTest {
         assertGroup(data.get("restaurantGroups").get(0), "R001",
                 "333.33", "40.00", "16.67", "390.00");
         assertThat(data.get("confirmationRequired").asBoolean()).isTrue();
+        assertThat(data.get("confirmationId").asString()).isNotBlank();
     }
 
     @Test
@@ -231,7 +208,7 @@ class CheckoutOrderIntegrationTest {
         addItem("D0001", 1);
         addItem("D0002", 1);
 
-        JsonNode data = confirmData(addressId);
+        JsonNode data = confirmData(previewData(addressId));
 
         assertThat(data.get("orders").size()).isEqualTo(1);
         assertThat(data.get("orders").get(0).get("items").size()).isEqualTo(2);
@@ -248,7 +225,8 @@ class CheckoutOrderIntegrationTest {
         addItem("D0004", 1);
         addItem("D0008", 1);
 
-        JsonNode data = confirmData(addressId);
+        JsonNode preview = previewData(addressId);
+        JsonNode data = confirmData(preview);
 
         UUID checkoutId = UUID.fromString(data.get("checkoutId").asString());
         assertThat(data.get("orders").size()).isEqualTo(3);
@@ -259,6 +237,7 @@ class CheckoutOrderIntegrationTest {
             assertThat(order.get("deliveryAddress").get("line1").asString())
                     .isEqualTo("1 Main Road");
             assertThat(order.get("status").asString()).isEqualTo("PLACED");
+            assertThat(order.get("paymentStatus").asString()).isEqualTo("NOT_REQUIRED");
             assertThat(order.get("statusHistory").size()).isEqualTo(1);
         }
         assertThat(restaurantIds).containsExactlyInAnyOrder("R001", "R002", "R004");
@@ -283,21 +262,20 @@ class CheckoutOrderIntegrationTest {
     }
 
     @Test
-    @DisplayName("Confirm uses current dish prices rather than stale cart snapshots")
-    void confirmUsesCurrentPrices() throws Exception {
+    @DisplayName("Price changes after preview invalidate the confirmation")
+    void priceChangeAfterPreviewInvalidatesConfirmation() throws Exception {
         addItem("D0001", 1);
+        JsonNode preview = previewData(addressId);
+
         jdbcTemplate.update("UPDATE dishes SET price = 300.00 WHERE id = 'D0001'");
 
-        JsonNode preview = previewData(addressId);
-        assertGroup(preview.get("restaurantGroups").get(0), "R001",
-                "300.00", "40.00", "15.00", "355.00");
+        mockMvc.perform(confirmRequest(preview))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(
+                        "Order details have changed since preview. Please preview the order again"));
 
-        JsonNode data = confirmData(addressId);
-        JsonNode order = data.get("orders").get(0);
-        assertThat(order.get("itemTotal").decimalValue()).isEqualByComparingTo("300.00");
-        assertThat(order.get("grandTotal").decimalValue()).isEqualByComparingTo("355.00");
-        assertThat(order.get("items").get(0).get("unitPrice").decimalValue())
-                .isEqualByComparingTo("300.00");
+        assertThat(checkoutGroupCount()).isZero();
+        assertThat(customerOrderCount()).isZero();
     }
 
     @Test
@@ -310,7 +288,6 @@ class CheckoutOrderIntegrationTest {
                 .andExpect(jsonPath("$.message").value("Dish is not available"));
 
         jdbcTemplate.update("UPDATE carts SET status = 'ABANDONED' WHERE status = 'ACTIVE'");
-        jdbcTemplate.update("UPDATE cart_items SET cart_id = cart_id");
         jdbcTemplate.execute("DELETE FROM cart_items");
         jdbcTemplate.execute("DELETE FROM carts");
         addItem("D0004", 1);
@@ -354,98 +331,141 @@ class CheckoutOrderIntegrationTest {
     }
 
     @Test
-    @DisplayName("A second confirmation for the same cart creates no duplicate orders")
-    void duplicateConfirmationPrevented() throws Exception {
+    @DisplayName("Missing, invalid, expired, and foreign confirmations are rejected")
+    void invalidConfirmationRejected() throws Exception {
         addItem("D0001", 1);
-        confirmData(addressId);
+        JsonNode preview = previewData(addressId);
 
-        mockMvc.perform(confirmRequest(addressId))
+        // Missing confirmationId
+        mockMvc.perform(post(CONFIRM_URL)
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "addressId", addressId.toString(),
+                                "confirm", true))))
+                .andExpect(status().isBadRequest());
+
+        // Invalid confirmationId
+        mockMvc.perform(post(CONFIRM_URL)
+                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "addressId", addressId.toString(),
+                                "confirmationId", UUID.randomUUID().toString(),
+                                "confirm", true))))
                 .andExpect(status().isConflict());
+
+        // Other user's confirmation
+        mockMvc.perform(post(CONFIRM_URL)
+                        .header(HttpHeaders.AUTHORIZATION, otherSession.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "addressId", otherAddressId.toString(),
+                                "confirmationId", preview.get("confirmationId").asString(),
+                                "confirm", true))))
+                .andExpect(status().isNotFound());
+
+        // Expired confirmation
+        jdbcTemplate.update("""
+                UPDATE checkout_confirmations
+                SET expires_at = NOW() - INTERVAL '1 minute'
+                WHERE confirmation_token_hash IS NOT NULL
+                """);
+        mockMvc.perform(confirmRequest(preview))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Confirmation has expired"));
+    }
+
+    @Test
+    @DisplayName("Cart modification after preview invalidates the confirmation")
+    void cartModificationAfterPreviewInvalidatesConfirmation() throws Exception {
+        addItem("D0001", 1);
+        JsonNode preview = previewData(addressId);
+
+        // Modify cart (changes cart version)
+        cartService.addItem(session.userId(), new AddCartItemRequest("D0004", 1));
+
+        mockMvc.perform(confirmRequest(preview))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(
+                        "Cart has changed since preview. Please preview the order again"));
+
+        assertThat(checkoutGroupCount()).isZero();
+        assertThat(customerOrderCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("Reusing a confirmation returns the original checkout without duplicates")
+    void duplicateConfirmationReturnsOriginalCheckout() throws Exception {
+        addItem("D0001", 1);
+        JsonNode preview = previewData(addressId);
+        JsonNode first = confirmData(preview);
+
+        JsonNode second = confirmData(preview);
+        assertThat(second.get("checkoutId").asString())
+                .isEqualTo(first.get("checkoutId").asString());
 
         assertThat(checkoutGroupCount()).isEqualTo(1);
         assertThat(customerOrderCount()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("Concurrent confirmations produce exactly one checkout")
-    void concurrentConfirmationsProduceOneCheckout() throws Exception {
+    @DisplayName("Concurrent placement produces exactly one checkout and order set")
+    void concurrentPlacementProducesOneCheckout() throws Exception {
         addItem("D0001", 1);
+        JsonNode preview = previewData(addressId);
+        UUID confirmationId = UUID.fromString(preview.get("confirmationId").asString());
+
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch start = new CountDownLatch(1);
-        Callable<CheckoutDetailResponse> confirm = () -> {
+        Callable<CheckoutDetailResponse> place = () -> {
             start.await();
-            return checkoutService.confirm(session.userId(), addressId);
+            return checkoutService.placeOrder(session.userId(),
+                    new com.twiggy.genie.checkout.dto.request.PlaceOrderRequest(
+                            addressId, confirmationId, true));
         };
         int successes = 0;
-        int failures = 0;
         try {
-            Future<CheckoutDetailResponse> first = executor.submit(confirm);
-            Future<CheckoutDetailResponse> second = executor.submit(confirm);
+            Future<CheckoutDetailResponse> first = executor.submit(place);
+            Future<CheckoutDetailResponse> second = executor.submit(place);
             start.countDown();
             for (Future<CheckoutDetailResponse> future : List.of(first, second)) {
                 try {
-                    future.get(30, TimeUnit.SECONDS);
+                    CheckoutDetailResponse response = future.get(30, TimeUnit.SECONDS);
+                    assertThat(response.orders()).hasSize(1);
                     successes++;
                 } catch (ExecutionException ex) {
-                    assertThat(ex.getCause()).isInstanceOf(CheckoutConflictException.class);
-                    failures++;
+                    assertThat(ex.getCause()).isInstanceOfAny(
+                            CheckoutConflictException.class,
+                            org.springframework.dao.PessimisticLockingFailureException.class);
                 }
             }
         } finally {
             executor.shutdownNow();
         }
 
-        assertThat(successes).isEqualTo(1);
-        assertThat(failures).isEqualTo(1);
+        assertThat(successes).isGreaterThanOrEqualTo(1);
         assertThat(checkoutGroupCount()).isEqualTo(1);
-        assertThat(customerOrderCount()).isZero();
+        assertThat(customerOrderCount()).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("Fulfillment failure creates no partial restaurant orders")
-    void failedRestaurantOrderRollsBackCheckout() throws Exception {
+    @DisplayName("Fulfillment failure leaves no partial restaurant orders")
+    void failedFulfillmentRollsBackCheckout() throws Exception {
         addItem("D0001", 1);
         addItem("D0004", 1);
-        JsonNode checkout = confirmOnlyData(addressId);
-        String checkoutId = checkout.get("checkoutId").asString();
-
-        String orderId = "order_test_rollback";
-        when(razorpayClient.createOrder(anyLong(), anyString(), anyString()))
-                .thenAnswer(invocation -> new RazorpayOrder(
-                        orderId,
-                        ((Number) invocation.getArgument(0)).longValue(),
-                        "INR"));
-        MvcResult created = mockMvc.perform(post("/api/v1/payments/create")
-                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("checkoutId", checkoutId))))
-                .andExpect(status().isOk())
-                .andReturn();
-        JsonNode payment = objectMapper.readTree(created.getResponse().getContentAsString())
-                .get("data");
-        String paymentId = "pay_test_rollback";
-        when(razorpayClient.fetchPayment(paymentId)).thenReturn(new RazorpayPayment(
-                paymentId, orderId, payment.get("amount").asLong(), "INR", "captured"));
-        String signature = hmacSha256Hex(
-                orderId + "|" + paymentId, razorpayProperties.keySecret());
+        JsonNode preview = previewData(addressId);
 
         doThrow(new DataIntegrityViolationException("forced order-item failure"))
                 .when(orderItemRepository).saveAll(anyList());
 
-        mockMvc.perform(post("/api/v1/payments/verify")
-                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "razorpayOrderId", orderId,
-                                "razorpayPaymentId", paymentId,
-                                "razorpaySignature", signature))))
+        mockMvc.perform(confirmRequest(preview))
                 .andExpect(status().isConflict());
 
-        assertThat(checkoutGroupCount()).isEqualTo(1);
+        assertThat(checkoutGroupCount()).isZero();
         assertThat(customerOrderCount()).isZero();
         assertThat(orderItemCount()).isZero();
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT status FROM payment_attempts", String.class)).isEqualTo("PENDING");
+        assertThat(activeCartCount()).isEqualTo(1);
         assertThat(cartItemCount()).isEqualTo(2);
     }
 
@@ -453,10 +473,10 @@ class CheckoutOrderIntegrationTest {
     @DisplayName("Order history is paginated and checkout-scoped")
     void orderHistoryPagination() throws Exception {
         addItem("D0001", 1);
-        String firstCheckout = confirmData(addressId).get("checkoutId").asString();
+        String firstCheckout = confirmData(previewData(addressId)).get("checkoutId").asString();
         Thread.sleep(10);
         addItem("D0004", 1);
-        String secondCheckout = confirmData(addressId).get("checkoutId").asString();
+        String secondCheckout = confirmData(previewData(addressId)).get("checkoutId").asString();
 
         JsonNode firstPage = getData(authedGet("/api/v1/orders").param("size", "1"));
         JsonNode secondPage = getData(authedGet("/api/v1/orders")
@@ -480,7 +500,7 @@ class CheckoutOrderIntegrationTest {
     void detailOwnership() throws Exception {
         addItem("D0001", 1);
         addItem("D0004", 1);
-        JsonNode checkout = confirmData(addressId);
+        JsonNode checkout = confirmData(previewData(addressId));
         String checkoutId = checkout.get("checkoutId").asString();
         String orderId = checkout.get("orders").get(0).get("orderId").asString();
 
@@ -512,11 +532,11 @@ class CheckoutOrderIntegrationTest {
     }
 
     @Test
-    @DisplayName("Customer cancellation follows the transition policy")
+    @DisplayName("Payment-free customer cancellation works without refund")
     void customerCancellationPolicy() throws Exception {
         addItem("D0001", 1);
         addItem("D0004", 1);
-        JsonNode checkout = confirmData(addressId);
+        JsonNode checkout = confirmData(previewData(addressId));
         String firstOrder = checkout.get("orders").get(0).get("orderId").asString();
         String secondOrder = checkout.get("orders").get(1).get("orderId").asString();
 
@@ -528,7 +548,7 @@ class CheckoutOrderIntegrationTest {
                 .andExpect(jsonPath("$.data.order.status").value("CANCELLED"))
                 .andExpect(jsonPath("$.data.order.cancelledAt").isNotEmpty())
                 .andExpect(jsonPath("$.data.order.statusHistory.length()").value(2))
-                .andExpect(jsonPath("$.data.refund.status").value("PENDING"));
+                .andExpect(jsonPath("$.data.refund").doesNotExist());
 
         mockMvc.perform(post("/api/v1/orders/" + firstOrder + "/cancel")
                         .header(HttpHeaders.AUTHORIZATION, session.bearer())
@@ -558,7 +578,10 @@ class CheckoutOrderIntegrationTest {
                         .content(checkoutJson(addressId)))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post(CONFIRM_URL).contentType(MediaType.APPLICATION_JSON)
-                        .content(checkoutJson(addressId)))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "addressId", addressId.toString(),
+                                "confirmationId", UUID.randomUUID().toString(),
+                                "confirm", true))))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/orders")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/orders/" + UUID.randomUUID()))
@@ -590,174 +613,125 @@ class CheckoutOrderIntegrationTest {
                 .content(checkoutJson(address));
     }
 
-    private MockHttpServletRequestBuilder confirmRequest(UUID address) throws Exception {
+    private MockHttpServletRequestBuilder confirmRequest(JsonNode preview) throws Exception {
         return post(CONFIRM_URL)
                 .header(HttpHeaders.AUTHORIZATION, session.bearer())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(checkoutJson(address));
+                .content(objectMapper.writeValueAsString(Map.of(
+                        "addressId", preview.get("addressId").asString(),
+                        "confirmationId", preview.get("confirmationId").asString(),
+                        "confirm", true)));
     }
 
     private JsonNode previewData(UUID address) throws Exception {
         return performData(previewRequest(address));
     }
 
-    private JsonNode confirmData(UUID address) throws Exception {
-        JsonNode checkout = confirmOnlyData(address);
-        return payCheckout(checkout.get("checkoutId").asString());
+    private JsonNode confirmData(JsonNode preview) throws Exception {
+        return performData(confirmRequest(preview));
     }
 
-    private JsonNode confirmOnlyData(UUID address) throws Exception {
-        return performData(confirmRequest(address));
-    }
-
-    private JsonNode payCheckout(String checkoutId) throws Exception {
-        String orderId = "order_test_" + UUID.randomUUID();
-        when(razorpayClient.createOrder(anyLong(), anyString(), anyString()))
-                .thenAnswer(invocation -> new RazorpayOrder(
-                        orderId,
-                        ((Number) invocation.getArgument(0)).longValue(),
-                        "INR"));
-
-        MvcResult created = mockMvc.perform(post("/api/v1/payments/create")
-                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("checkoutId", checkoutId))))
-                .andExpect(status().isOk())
-                .andReturn();
-        JsonNode payment = objectMapper.readTree(created.getResponse().getContentAsString())
-                .get("data");
-        long amount = payment.get("amount").asLong();
-        String razorpayOrderId = payment.get("razorpayOrderId").asString();
-
-        String paymentId = "pay_test_" + UUID.randomUUID();
-        when(razorpayClient.fetchPayment(paymentId))
-                .thenReturn(new RazorpayPayment(paymentId, razorpayOrderId, amount, "INR", "captured"));
-        String signature = hmacSha256Hex(
-                razorpayOrderId + "|" + paymentId, razorpayProperties.keySecret());
-
-        MvcResult verified = mockMvc.perform(post("/api/v1/payments/verify")
-                        .header(HttpHeaders.AUTHORIZATION, session.bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "razorpayOrderId", razorpayOrderId,
-                                "razorpayPaymentId", paymentId,
-                                "razorpaySignature", signature))))
-                .andExpect(status().isOk())
-                .andReturn();
-        return objectMapper.readTree(verified.getResponse().getContentAsString())
-                .get("data").get("checkout");
-    }
-
-    private JsonNode performData(MockHttpServletRequestBuilder request) throws Exception {
-        MvcResult result = mockMvc.perform(request)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString()).get("data");
+    private String checkoutJson(UUID address) throws Exception {
+        return objectMapper.writeValueAsString(Map.of("addressId", address.toString()));
     }
 
     private JsonNode getData(MockHttpServletRequestBuilder request) throws Exception {
-        MvcResult result = mockMvc.perform(request)
+        return performData(request.header(HttpHeaders.AUTHORIZATION, session.bearer()));
+    }
+
+    private MockHttpServletRequestBuilder authedGet(String path) {
+        return get(path).header(HttpHeaders.AUTHORIZATION, session.bearer());
+    }
+
+    private JsonNode performData(MockHttpServletRequestBuilder request) throws Exception {
+        String body = mockMvc.perform(request)
                 .andExpect(status().isOk())
-                .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString()).get("data");
-    }
-
-    private MockHttpServletRequestBuilder authedGet(String url) {
-        return get(url).header(HttpHeaders.AUTHORIZATION, session.bearer());
-    }
-
-    private String checkoutJson(UUID address) {
-        return objectMapper.writeValueAsString(Map.of("addressId", address.toString()));
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return objectMapper.readTree(body).get("data");
     }
 
     private UUID createAddress(UUID userId, String line1) {
         AppUser user = appUserRepository.findById(userId).orElseThrow();
-        Instant now = Instant.now();
-        DeliveryAddress address = new DeliveryAddress(
-                UUID.randomUUID(), user, "HOME", line1, null, "Bengaluru",
-                "Karnataka", "560001", new BigDecimal("12.971599"),
-                new BigDecimal("77.594566"), "+919876543210", false, true, now, now);
-        return deliveryAddressRepository.saveAndFlush(address).getId();
-    }
-
-    private long checkoutGroupCount() {
-        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM checkout_groups", Long.class);
-    }
-
-    private long customerOrderCount() {
-        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM customer_orders", Long.class);
-    }
-
-    private long orderItemCount() {
-        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_items", Long.class);
-    }
-
-    private long cartItemCount() {
-        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cart_items", Long.class);
-    }
-
-    private long activeCartCount() {
-        return jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM carts WHERE status = 'ACTIVE'", Long.class);
+        return deliveryAddressRepository.save(new com.twiggy.genie.entity.DeliveryAddress(
+                UUID.randomUUID(), user, "Home", line1, null, "Bangalore", "KA",
+                "560001", new BigDecimal("12.971000"), new BigDecimal("77.594000"),
+                "+919999999999", true, true, NOW, NOW)).getId();
     }
 
     private void seedCatalog() {
-        transactionTemplate.executeWithoutResult(status -> {
-            Restaurant alpha = restaurant("R001", "Alpha Kitchen", true);
-            Restaurant beta = restaurant("R002", "Beta Kitchen", true);
-            Restaurant closed = restaurant("R003", "Closed Kitchen", false);
-            Restaurant gamma = restaurant("R004", "Gamma Cafe", true);
-            entityManager.persist(alpha);
-            entityManager.persist(beta);
-            entityManager.persist(closed);
-            entityManager.persist(gamma);
+        Restaurant r1 = restaurantRepository.save(new Restaurant(
+                "R001", "Alpha Kitchen", "Bangalore", "Indian", "Description",
+                new BigDecimal("12.971000"), new BigDecimal("77.594000"),
+                new BigDecimal("4.5"), "09:00-22:00", LocalTime.of(9, 0), LocalTime.of(22, 0),
+                false, true, (short) 2, NOW, NOW, NOW));
+        Restaurant r2 = restaurantRepository.save(new Restaurant(
+                "R002", "Beta Biryani", "Bangalore", "Indian", "Description",
+                new BigDecimal("12.972000"), new BigDecimal("77.595000"),
+                new BigDecimal("4.2"), "09:00-22:00", LocalTime.of(9, 0), LocalTime.of(22, 0),
+                false, true, (short) 2, NOW, NOW, NOW));
+        restaurantRepository.save(new Restaurant(
+                "R003", "Closed Place", "Bangalore", "Indian", "Description",
+                new BigDecimal("12.973000"), new BigDecimal("77.596000"),
+                new BigDecimal("4.0"), "09:00-22:00", LocalTime.of(9, 0), LocalTime.of(22, 0),
+                false, false, (short) 2, NOW, NOW, NOW));
+        Restaurant r4 = restaurantRepository.save(new Restaurant(
+                "R004", "Delta Cafe", "Bangalore", "Cafe", "Description",
+                new BigDecimal("12.974000"), new BigDecimal("77.597000"),
+                new BigDecimal("4.1"), "09:00-22:00", LocalTime.of(9, 0), LocalTime.of(22, 0),
+                false, true, (short) 1, NOW, NOW, NOW));
 
-            entityManager.persist(dish("D0001", alpha, "Paneer Tikka", VegType.VEG,
-                    true, (short) 2, "250.00", true, Allergen.DAIRY));
-            entityManager.persist(dish("D0002", alpha, "Chicken Curry", VegType.NONVEG,
-                    false, (short) 4, "350.00", true, Allergen.DAIRY, Allergen.TREE_NUT));
-            entityManager.persist(dish("D0003", alpha, "Vegan Soup", VegType.VEG,
-                    true, (short) 1, "150.00", false));
-            entityManager.persist(dish("D0004", beta, "Fish Fry", VegType.NONVEG,
-                    false, (short) 5, "450.00", true, Allergen.SHELLFISH));
-            entityManager.persist(dish("D0005", beta, "Egg Rice", VegType.EGG,
-                    false, (short) 3, "200.00", true, Allergen.EGG));
-            entityManager.persist(dish("D0006", closed, "Closed Special", VegType.VEG,
-                    false, (short) 2, "100.00", true));
-            entityManager.persist(dish("D0007", alpha, "Gluten Bowl", VegType.VEG,
-                    false, (short) 2, "333.33", true, Allergen.GLUTEN));
-            entityManager.persist(dish("D0008", gamma, "Gamma Salad", VegType.VEG,
-                    true, (short) 1, "100.00", true));
-            entityManager.persist(dish("D0010", beta, "Beta Sweet", VegType.VEG,
-                    true, (short) 1, "333.33", true));
-        });
+        dishRepository.save(makeDish("D0001", r1, "Paneer Tikka", VegType.VEG, true, 2, "250.00"));
+        dishRepository.save(makeDish("D0002", r1, "Veg Wrap", VegType.VEG, true, 1, "350.00"));
+        Dish prawn = makeDish("D0004", r2, "Prawn Curry", VegType.NONVEG, true, 3, "450.00");
+        prawn.addAllergen(Allergen.SHELLFISH);
+        dishRepository.save(prawn);
+        dishRepository.save(makeDish("D0007", r1, "Odd Tax Dish", VegType.VEG, true, 1, "333.33"));
+        dishRepository.save(makeDish("D0008", r4, "Coffee", VegType.VEG, true, 0, "100.00"));
+        dishRepository.save(makeDish("D0010", r4, "Odd Tax Drink", VegType.VEG, true, 0, "333.33"));
     }
 
-    private Restaurant restaurant(String id, String name, boolean isOpen) {
-        return new Restaurant(
-                id, name, "Bengaluru", "North Indian", name + " description",
-                new BigDecimal("12.971599"), new BigDecimal("77.594566"),
-                new BigDecimal("4.5"), "10:00-23:00", LocalTime.of(10, 0),
-                LocalTime.of(23, 0), false, isOpen, (short) 2, null, NOW, NOW);
+    private Dish makeDish(String id, Restaurant restaurant, String name, VegType vegType,
+                          boolean isAvailable, int spiceLevel, String price) {
+        return new Dish(
+                id,
+                restaurant,
+                name,
+                vegType,
+                false,
+                (short) spiceLevel,
+                new BigDecimal(price),
+                (short) 20,
+                new BigDecimal("4.0"),
+                isAvailable,
+                NOW,
+                NOW,
+                NOW);
     }
 
-    private static String hmacSha256Hex(String value, String secret) throws Exception {
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-        return HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+    private long checkoutGroupCount() {
+        return count("SELECT COUNT(*) FROM checkout_groups");
     }
 
-    private Dish dish(String id, Restaurant restaurant, String name, VegType vegType,
-                      boolean jainFriendly, short spiceLevel, String price,
-                      boolean available, Allergen... allergens) {
-        Dish dish = new Dish(
-                id, restaurant, name, vegType, jainFriendly, spiceLevel,
-                new BigDecimal(price), (short) 15, new BigDecimal("4.2"),
-                available, null, NOW, NOW);
-        for (Allergen allergen : allergens) {
-            dish.addAllergen(allergen);
-        }
-        return dish;
+    private long customerOrderCount() {
+        return count("SELECT COUNT(*) FROM customer_orders");
+    }
+
+    private long orderItemCount() {
+        return count("SELECT COUNT(*) FROM order_items");
+    }
+
+    private long cartItemCount() {
+        return count("SELECT COUNT(*) FROM cart_items");
+    }
+
+    private long activeCartCount() {
+        return count("SELECT COUNT(*) FROM carts WHERE status = 'ACTIVE'");
+    }
+
+    private long count(String sql) {
+        Long value = jdbcTemplate.queryForObject(sql, Long.class);
+        return value == null ? 0L : value;
     }
 }

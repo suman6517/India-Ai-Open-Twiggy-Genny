@@ -114,7 +114,7 @@ public class CheckoutFulfillmentService {
                     group.getDeliveryLngSnapshot(),
                     group.getDeliveryContactPhoneSnapshot(),
                     OrderStatus.PLACED,
-                    PaymentStatus.PAID,
+                    PaymentStatus.NOT_REQUIRED,
                     restaurantGroup.itemTotal,
                     deliveryFee,
                     taxes,
@@ -160,7 +160,7 @@ public class CheckoutFulfillmentService {
                     OrderStatus.PLACED,
                     OrderActorType.CUSTOMER,
                     group.getUser(),
-                    "Order placed after successful payment",
+                    "Order placed by customer",
                     now));
         }
 

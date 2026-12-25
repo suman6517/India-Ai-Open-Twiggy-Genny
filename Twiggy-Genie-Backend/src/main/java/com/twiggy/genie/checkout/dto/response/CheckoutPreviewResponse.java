@@ -1,6 +1,7 @@
 package com.twiggy.genie.checkout.dto.response;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,5 +15,7 @@ public record CheckoutPreviewResponse(
         BigDecimal taxes,
         BigDecimal grandTotal,
         String currency,
-        boolean confirmationRequired) {
+        boolean confirmationRequired,
+        UUID confirmationId,
+        Instant confirmationExpiresAt) {
 }

@@ -14,6 +14,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -138,10 +139,6 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
-    @ExceptionHandler(RazorpayGatewayException.class)
-    public ResponseEntity<ApiErrorResponse> handleRazorpayGateway(RazorpayGatewayException ex) {
-        return error(HttpStatus.BAD_GATEWAY, ex.getMessage());
-    }
 
     @ExceptionHandler(InvalidAddressException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidAddress(InvalidAddressException ex) {
@@ -151,6 +148,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         return error(HttpStatus.BAD_REQUEST, "Invalid value for parameter '" + ex.getName() + "'");
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiErrorResponse> handleMissingParameter(
+            MissingServletRequestParameterException ex) {
+        return error(HttpStatus.BAD_REQUEST,
+                "Missing required parameter: " + ex.getParameterName());
     }
 
     @ExceptionHandler({CartBusinessException.class, CartConflictException.class})
