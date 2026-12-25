@@ -1,17 +1,47 @@
-
+cat > .gitignore <<'EOF'
+# ==========================================
 # Environment variables and secrets
+# ==========================================
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+secrets/
+credentials/
 
+# ==========================================
 # Java / Maven
+# ==========================================
 target/
 *.class
 *.jar
 *.war
 .mvn/wrapper/maven-wrapper.jar
 
+# ==========================================
+# Python
+# ==========================================
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.python-version.local
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# ==========================================
 # IDE
+# ==========================================
 .idea/
 *.iml
 .vscode/
@@ -19,18 +49,45 @@ target/
 .project
 .classpath
 
+# ==========================================
 # OS
+# ==========================================
 .DS_Store
+Thumbs.db
 
+# ==========================================
 # Logs
+# ==========================================
 *.log
+logs/
 
+# ==========================================
 # Temporary files
+# ==========================================
 tmp/
 temp/
+*.tmp
+*.swp
+*.swo
 
-# Python (for future MCP integration)
-__pycache__/
-.venv/
-venv/
-.pytest_cache/
+# ==========================================
+# Test artifacts
+# ==========================================
+test-results/
+junit.xml
+
+# ==========================================
+# Node.js (future frontend)
+# ==========================================
+node_modules/
+.next/
+coverage/
+
+# ==========================================
+# Local databases and runtime data
+# ==========================================
+*.sqlite
+*.sqlite3
+*.db
+
+EOF
