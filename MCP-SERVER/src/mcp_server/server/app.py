@@ -14,6 +14,7 @@ from mcp_server.server.middleware import AuthContextMiddleware
 from mcp_server.tools.cart import register_cart_tools
 from mcp_server.tools.checkout import register_checkout_tools
 from mcp_server.tools.menu import register_menu_tools
+from mcp_server.tools.orders import register_order_tools
 from mcp_server.tools.restaurants import register_restaurant_tools
 
 logger = logging.getLogger(__name__)
@@ -101,4 +102,5 @@ def create_mcp(settings: Settings) -> FastMCP:
     register_menu_tools(mcp)
     register_cart_tools(mcp)
     register_checkout_tools(mcp)
+    register_order_tools(mcp)
     return mcp

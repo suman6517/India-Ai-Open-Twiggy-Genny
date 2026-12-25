@@ -210,6 +210,40 @@ class BackendApiClient:
 
         return await self.post("/api/v1/checkout/preview", token=token, json=json)
 
+    async def confirm_checkout(
+        self,
+        *,
+        token: str,
+        json: Mapping[str, Any],
+    ) -> Any:
+        """Confirm checkout and place an order.
+
+        This is a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.post("/api/v1/checkout/confirm", token=token, json=json)
+
+    async def get_order_tracking(self, *, order_id: str, token: str) -> Any:
+        """Fetch order tracking details for an authenticated user."""
+
+        return await self.get(f"/api/v1/orders/{order_id}/tracking", token=token)
+
+    async def cancel_order(
+        self,
+        *,
+        order_id: str,
+        token: str,
+        json: Mapping[str, Any],
+    ) -> Any:
+        """Cancel an order for the authenticated user.
+
+        This is a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.post(f"/api/v1/orders/{order_id}/cancel", token=token, json=json)
+
     def _handle_response(self, response: httpx.Response) -> Any:
         payload = self._parse_payload(response)
 
