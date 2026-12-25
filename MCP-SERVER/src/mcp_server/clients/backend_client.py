@@ -147,6 +147,11 @@ class BackendApiClient:
 
         return await self.request("DELETE", path, token=token, json=json)
 
+    async def patch(self, path: str, *, token: str, json: Any = None) -> Any:
+        """Send an authenticated PATCH request."""
+
+        return await self.request("PATCH", path, token=token, json=json)
+
     async def get_restaurants(
         self,
         *,
@@ -156,6 +161,11 @@ class BackendApiClient:
         """Fetch restaurants from the verified backend endpoint."""
 
         return await self.get("/api/v1/restaurants", token=token, params=params)
+
+    async def get_restaurant_details(self, *, restaurant_id: str, token: str) -> Any:
+        """Fetch a single restaurant's details from the verified backend endpoint."""
+
+        return await self.get(f"/api/v1/restaurants/{restaurant_id}", token=token)
 
     async def get_restaurant_dishes(
         self,
@@ -229,6 +239,27 @@ class BackendApiClient:
 
         return await self.get(f"/api/v1/orders/{order_id}/tracking", token=token)
 
+    async def list_orders(
+        self,
+        *,
+        token: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Fetch authenticated user's checkout-grouped order history.
+
+        Read-only endpoint; no automatic retries are added by this client.
+        """
+
+        return await self.get("/api/v1/orders", token=token, params=params)
+
+    async def get_order_details(self, *, order_id: str, token: str) -> Any:
+        """Fetch a single order's details for the authenticated user.
+
+        Backend enforces ownership; non-owned/missing orders return backend errors.
+        """
+
+        return await self.get(f"/api/v1/orders/{order_id}", token=token)
+
     async def cancel_order(
         self,
         *,
@@ -243,6 +274,72 @@ class BackendApiClient:
         """
 
         return await self.post(f"/api/v1/orders/{order_id}/cancel", token=token, json=json)
+
+    async def get_current_user(self, *, token: str) -> Any:
+        """Fetch the authenticated user's profile and preferences."""
+
+        return await self.get("/api/v1/users/me", token=token)
+
+    async def update_current_user(self, *, token: str, json: Mapping[str, Any]) -> Any:
+        """Update the authenticated user's preferences.
+
+        This is a non-idempotent/meaningful mutation endpoint. Callers must not
+        retry automatically on ambiguous failures.
+        """
+
+        return await self.put("/api/v1/users/me", token=token, json=json)
+
+    async def list_addresses(self, *, token: str) -> Any:
+        """List the authenticated user's saved delivery addresses."""
+
+        return await self.get("/api/v1/users/me/addresses", token=token)
+
+    async def create_address(self, *, token: str, json: Mapping[str, Any]) -> Any:
+        """Create a delivery address for the authenticated user.
+
+        This is a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.post("/api/v1/users/me/addresses", token=token, json=json)
+
+    async def update_address(
+        self,
+        *,
+        address_id: str,
+        token: str,
+        json: Mapping[str, Any],
+    ) -> Any:
+        """Update an existing delivery address for the authenticated user.
+
+        This is a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.put(f"/api/v1/users/me/addresses/{address_id}", token=token, json=json)
+
+    async def set_default_address(self, *, address_id: str, token: str) -> Any:
+        """Set a delivery address as default for the authenticated user.
+
+        This is a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.patch(f"/api/v1/users/me/addresses/{address_id}/default", token=token)
+
+    async def get_allergy_profile(self, *, token: str) -> Any:
+        """Fetch the authenticated user's saved allergy profile."""
+
+        return await self.get("/api/v1/users/me/allergies", token=token)
+
+    async def update_allergy_profile(self, *, token: str, json: Mapping[str, Any]) -> Any:
+        """Replace the authenticated user's saved allergy profile.
+
+        This is a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.put("/api/v1/users/me/allergies", token=token, json=json)
 
     def _handle_response(self, response: httpx.Response) -> Any:
         payload = self._parse_payload(response)

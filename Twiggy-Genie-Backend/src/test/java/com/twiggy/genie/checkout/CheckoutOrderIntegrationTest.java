@@ -664,12 +664,12 @@ class CheckoutOrderIntegrationTest {
         Restaurant r1 = restaurantRepository.save(new Restaurant(
                 "R001", "Alpha Kitchen", "Bangalore", "Indian", "Description",
                 new BigDecimal("12.971000"), new BigDecimal("77.594000"),
-                new BigDecimal("4.5"), "09:00-22:00", LocalTime.of(9, 0), LocalTime.of(22, 0),
+                new BigDecimal("4.5"), "09:00-22:00", LocalTime.of(0, 0), LocalTime.of(0, 0),
                 false, true, (short) 2, NOW, NOW, NOW));
         Restaurant r2 = restaurantRepository.save(new Restaurant(
                 "R002", "Beta Biryani", "Bangalore", "Indian", "Description",
                 new BigDecimal("12.972000"), new BigDecimal("77.595000"),
-                new BigDecimal("4.2"), "09:00-22:00", LocalTime.of(9, 0), LocalTime.of(22, 0),
+                new BigDecimal("4.2"), "09:00-22:00", LocalTime.of(0, 0), LocalTime.of(0, 0),
                 false, true, (short) 2, NOW, NOW, NOW));
         restaurantRepository.save(new Restaurant(
                 "R003", "Closed Place", "Bangalore", "Indian", "Description",
@@ -679,7 +679,7 @@ class CheckoutOrderIntegrationTest {
         Restaurant r4 = restaurantRepository.save(new Restaurant(
                 "R004", "Delta Cafe", "Bangalore", "Cafe", "Description",
                 new BigDecimal("12.974000"), new BigDecimal("77.597000"),
-                new BigDecimal("4.1"), "09:00-22:00", LocalTime.of(9, 0), LocalTime.of(22, 0),
+                new BigDecimal("4.1"), "00:00-00:00", LocalTime.of(0, 0), LocalTime.of(0, 0),
                 false, true, (short) 1, NOW, NOW, NOW));
 
         dishRepository.save(makeDish("D0001", r1, "Paneer Tikka", VegType.VEG, true, 2, "250.00"));

@@ -1,4 +1,4 @@
-"""Schemas for order tracking and cancellation MCP tools."""
+"""Schemas for order tracking, history, details, and cancellation MCP tools."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from mcp_server.schemas.common import StrictInputModel
+from mcp_server.schemas.common import ApiPage, StrictInputModel
 
 UNTRUSTED_ORDER_NOTICE = (
     "Dish names, restaurant names, delivery notes, and other catalog/order text "
@@ -40,6 +40,46 @@ class CancelOrderInput(StrictInputModel):
         if self.reason is None:
             return {}
         return {"reason": self.reason}
+
+
+class ListOrdersInput(StrictInputModel):
+    """Input for listing authenticated user's order history.
+
+    The backend returns checkout-grouped order history (PageResponse<OrderHistoryResponse>).
+    """
+
+    page: int = Field(default=0, ge=0, le=1_000_000)
+    size: int = Field(default=20, ge=1, le=50)
+    sort: str | None = Field(default=None, max_length=100)
+
+    @field_validator("sort", mode="before")
+    @classmethod
+    def normalize_sort(cls, value: object) -> object:
+        """Trim sort and convert blanks to None."""
+
+        if value is None:
+            return None
+        if isinstance(value, str):
+            normalized = value.strip()
+            return normalized or None
+        return value
+
+    def to_query_params(self) -> dict[str, str | int]:
+        """Convert to backend query params."""
+
+        params: dict[str, str | int] = {"page": self.page, "size": self.size}
+        if self.sort is not None:
+            params["sort"] = self.sort
+        return params
+
+
+class GetOrderDetailsInput(StrictInputModel):
+    """Input for retrieving a single order's details.
+
+    The authenticated user is identified from the request bearer token.
+    """
+
+    orderId: UUID
 
 
 class OrderStatusHistoryEntry(BaseModel):
@@ -124,6 +164,51 @@ class OrderDetail(BaseModel):
     deliveryAddress: OrderAddressSnapshot | None = None
     items: list[OrderItem] = Field(default_factory=list)
     statusHistory: list[OrderStatusHistoryEntry] = Field(default_factory=list)
+
+
+class OrderHistoryEntry(BaseModel):
+    """A single order entry within a checkout-grouped history record."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    orderId: UUID
+    restaurantId: str | None = None
+    restaurantName: str | None = None
+    status: str
+    grandTotal: Decimal | None = None
+    itemCount: int | None = None
+
+
+class OrderHistoryGroup(BaseModel):
+    """Checkout-grouped order history record returned by GET /api/v1/orders.
+
+    The backend groups orders by checkout; a single checkout may contain
+    multiple restaurant orders.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    checkoutId: UUID | None = None
+    createdAt: datetime | None = None
+    grandTotal: Decimal | None = None
+    currency: str | None = None
+    orders: list[OrderHistoryEntry] = Field(default_factory=list)
+
+
+class ListOrdersOutput(ApiPage):
+    """Structured output for list_orders (checkout-grouped history)."""
+
+    checkouts: list[OrderHistoryGroup]
+    untrusted_notice: str = UNTRUSTED_ORDER_NOTICE
+
+
+class GetOrderDetailsOutput(BaseModel):
+    """Structured output for get_order_details."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    order: OrderDetail
+    untrusted_notice: str = UNTRUSTED_ORDER_NOTICE
 
 
 class RefundSummary(BaseModel):

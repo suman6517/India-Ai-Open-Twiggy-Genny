@@ -18,8 +18,10 @@ import com.twiggy.genie.support.IntegrationTestSupport;
 import com.twiggy.genie.support.IntegrationTestSupport.Session;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -41,6 +43,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,6 +52,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -79,10 +84,16 @@ class CartIntegrationTest {
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private CartService cartService;
 
+    @MockitoBean
+    private Clock clock;
+
     private Session session;
 
     @BeforeEach
     void setUp() throws Exception {
+        // Fixed to 12:00 IST so 09:00-22:00 restaurants are open deterministically.
+        when(clock.instant()).thenReturn(Instant.parse("2026-02-01T06:30:00Z"));
+        when(clock.getZone()).thenReturn(ZoneOffset.ofHoursMinutes(5, 30));
         jdbcTemplate.execute(IntegrationTestSupport.TRUNCATE_ALL_SQL);
         seedRestaurantsAndDishes();
         session = IntegrationTestSupport.registerAndLogin(

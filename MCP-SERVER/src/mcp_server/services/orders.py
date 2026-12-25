@@ -10,6 +10,10 @@ from mcp_server.clients.backend_client import BackendApiClient
 from mcp_server.schemas.orders import (
     CancelOrderInput,
     CancelOrderOutput,
+    GetOrderDetailsInput,
+    GetOrderDetailsOutput,
+    ListOrdersInput,
+    ListOrdersOutput,
     TrackOrderInput,
     TrackOrderOutput,
 )
@@ -45,6 +49,50 @@ class OrderService:
             "statusHistory": data.get("statusHistory", []),
         }
         return TrackOrderOutput.model_validate(tracking_payload)
+
+    async def list_orders(
+        self,
+        *,
+        client: BackendApiClient,
+        token: str,
+        request: ListOrdersInput,
+    ) -> ListOrdersOutput:
+        """List authenticated user's checkout-grouped order history."""
+
+        payload = await client.list_orders(token=token, params=request.to_query_params())
+        data = unwrap_api_data(payload, context="list orders")
+        if not isinstance(data, dict):
+            raise TypeError("list orders response data must be an object")
+
+        page_payload: dict[str, Any] = {
+            "checkouts": data.get("content", []),
+            "page": data.get("page"),
+            "size": data.get("size"),
+            "totalElements": data.get("totalElements"),
+            "totalPages": data.get("totalPages"),
+            "first": data.get("first"),
+            "last": data.get("last"),
+        }
+        return ListOrdersOutput.model_validate(page_payload)
+
+    async def get_order_details(
+        self,
+        *,
+        client: BackendApiClient,
+        token: str,
+        request: GetOrderDetailsInput,
+    ) -> GetOrderDetailsOutput:
+        """Fetch a single order's details for the authenticated user."""
+
+        payload = await client.get_order_details(
+            order_id=str(request.orderId),
+            token=token,
+        )
+        data = unwrap_api_data(payload, context="get order details")
+        if not isinstance(data, dict):
+            raise TypeError("get order details response data must be an object")
+
+        return GetOrderDetailsOutput.model_validate({"order": data})
 
     async def cancel_order(
         self,

@@ -115,11 +115,22 @@ public class AppUser {
         this.allergens.add(allergen);
     }
 
+    public void replaceAllergens(java.util.Collection<Allergen> newAllergens) {
+        this.allergens.clear();
+        if (newAllergens != null) {
+            this.allergens.addAll(newAllergens);
+        }
+    }
+
     public void markEmailVerified() {
         this.emailVerified = true;
     }
 
     public void updateStatus(AccountStatus status) {
         this.status = status;
+    }
+
+    public void touch(Instant now) {
+        this.updatedAt = now;
     }
 }

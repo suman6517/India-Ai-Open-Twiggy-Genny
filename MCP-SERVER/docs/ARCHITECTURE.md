@@ -319,3 +319,36 @@ Notes:
 - **Allergens are profile/backend controlled** and not exposed by `/users/me`; MCP cannot edit allergens.
 - **Preview creates confirmation records** (DB side effect) by design.
 - No idempotency keys for cart/confirm/cancel; MCP must use read-back on ambiguity.
+
+## Phase 5C additions (user profile + addresses)
+
+Implemented 6 additional customer tools following the same layering:
+- `tools/users.py`, `tools/addresses.py` -> `services/users.py`, `services/addresses.py` -> `clients/backend_client.py` -> Spring Boot `/api/v1/users/me*`.
+- New schemas: `schemas/users.py`, `schemas/addresses.py`.
+- `BackendApiClient` gained `patch()` and verified user/address endpoint methods.
+- `update_preferences` enforces `confirmUpdate=true` in tool/service; performs read-merge-write (GET current profile then PUT merged body) to preserve omitted fields because backend PUT replaces preference fields and clears omitted nullable values.
+- No new HTTPX client, no token-in-args, no shared token state, no userId args, no allergy tools.
+
+## Phase 5D allergy profile tools (implemented)
+
+- Added customer MCP tools `get_allergy_profile` and `update_allergy_profile`.
+- New modules follow existing layering:
+  - `schemas/allergies.py` - strict input/output models; canonical allergen enum validation.
+  - `services/allergies.py` - auth-context token use, confirmation guard, backend call orchestration, response normalization.
+  - `tools/allergies.py` - MCP tool registration/descriptions; no token/userId args.
+  - `clients/backend_client.py` - verified backend methods for GET/PUT `/api/v1/users/me/allergies`.
+- Security/safety: request-scoped JWT only; no credential/token exposure; no userId arg; local confirmation gate before mutation; no mutation auto-retry; allergies kept separate from diet type; no cart mutation side effects; undeclared dish allergens remain unknown/unsafe.
+
+## Phase 5E order history/details + restaurant details (implemented)
+
+- Added customer MCP tools `list_orders`, `get_order_details`, and `get_restaurant_details`.
+- Followed existing layering:
+  - `schemas/orders.py` / `schemas/restaurants.py` - strict typed inputs/outputs for new read tools.
+  - `services/orders.py` / `services/restaurants.py` - orchestration + ApiResponse/data unwrapping + safe shape normalization.
+  - `tools/orders.py` / `tools/restaurants.py` - MCP registration/descriptions; request-scoped auth via context; no token/userId args.
+  - `clients/backend_client.py` - verified GET methods for `/api/v1/orders`, `/api/v1/orders/{orderId}`, `/api/v1/restaurants/{id}`.
+- Backend reality preserved:
+  - `list_orders` returns checkout-grouped history (`PageResponse<OrderHistoryResponse>`) exactly as backend provides; MCP does not flatten.
+  - `get_order_details` returns backend order detail fields only; ownership enforced by backend.
+  - `get_restaurant_details` returns backend restaurant detail fields only.
+- Security: request-scoped JWT only, no token persistence/logging, no user IDs in tool args, no mutation retry risk (all read-only), untrusted catalog/order text notices included.

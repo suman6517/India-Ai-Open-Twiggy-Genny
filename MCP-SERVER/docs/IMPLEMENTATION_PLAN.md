@@ -222,3 +222,30 @@ Report actual results and coverage.
 - Eval token endpoint used only by eval setup directly against backend.
 - Tests cover success, auth failures, isolation, invalid input, backend errors, mutation safety.
 - Known blockers documented/resolved.
+
+## Phase 5C status (implemented)
+
+- Added 6 tools: `get_current_user`, `update_preferences`, `list_addresses`, `create_address`, `update_address`, `set_default_address`.
+- Verified backend contracts from Twiggy-Genie-Backend source (UserController/DeliveryAddressController/DTOs/DietType/UserService).
+- `update_preferences` requires explicit `confirmUpdate=true` and uses read-merge-write to avoid clearing omitted fields on backend PUT.
+- All mutations: no automatic retries; ownership enforced by backend JWT-scoped endpoints.
+- Tests added for schemas/services/MCP protocol; existing 8 tools regression suite still passing.
+- Quality gates executed (see final report): ruff check/format, mypy, pytest.
+
+## Phase 5D status (implemented)
+
+- Added exactly 2 tools: `get_allergy_profile`, `update_allergy_profile`.
+- Verified backend contracts from Twiggy-Genie-Backend source (read-only): `UserController`, `UserService`, `UpdateUserAllergiesRequest`, `UserAllergiesResponse`, `Allergen`, `InvalidAllergyRequestException`.
+- `update_allergy_profile` requires explicit `confirmUpdate=true`; local schema rejects invalid enums, duplicates, nulls, and unknown fields; empty list clears allergies only after confirmation.
+- No existing 14 tool behaviors changed. No backend/DB/Docker changes. No dependency changes.
+- Tests added for schemas/services/MCP protocol; regression suite executed.
+
+## Phase 5E status (implemented)
+
+- Added exactly 3 read-only tools: `list_orders`, `get_order_details`, `get_restaurant_details`.
+- Verified backend contracts from compiled backend source/jar + backend docs (read-only): `OrderController#history/detail`, `RestaurantController#details`, `OrderHistoryRequest`, `OrderHistoryResponse/EntryResponse`, `OrderDetailResponse` (+ nested item/address/status-history), `RestaurantDetailResponse`.
+- `list_orders` preserves backend checkout-grouped history shape and pagination fields (`page/size/totalElements/totalPages/first/last`).
+- `get_order_details` enforces backend ownership via authenticated endpoint; MCP maps 401/403/404 safely.
+- `get_restaurant_details` returns only backend-provided fields and includes untrusted-catalog notice.
+- No existing 16 tools changed. No backend/DB/Docker changes. No dependency changes.
+- Tests added for schemas/services/MCP protocol; quality gates executed (see report).

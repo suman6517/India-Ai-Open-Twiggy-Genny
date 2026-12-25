@@ -51,3 +51,42 @@ Other stated requirements: `POST /api/eval/token` creates a fresh user with diet
 - Whether `get_menu` means restaurant dishes only or also dish detail/search.
 - Whether `track_order`/`cancel_order` are order-level only or also checkout-level.
 - Whether simulator requires an explicit trigger/control beyond scheduled backend job.
+
+## Phase 5C additional customer tools (implemented)
+
+Verified against backend source (read-only) 2026-03-13. See `docs/ADDITIONAL_MCP_TOOLS.md` for full schemas.
+
+| MCP tool | Status | Backend endpoint(s) (verified) | Method | Auth | Mutates | Request (verified) | Response | Safety notes |
+|---|---|---|---:|---:|---:|---|---|---|
+| `get_current_user` | Implemented | `/api/v1/users/me` (`UserController#getCurrentUser`) | GET | Bearer JWT | No | none (user from JWT) | `ApiResponse<CurrentUserResponse>`: `id,email,displayName,phone,dietType,city,budgetLimit,confirmationThreshold` | No password/token/role/status fields exposed. No userId arg. |
+| `update_preferences` | Implemented | `/api/v1/users/me` (`UserController#updateCurrentUser`) | PUT | Bearer JWT | Yes | `UpdateUserProfileRequest {dietType enum nullable, city nullable<=50, budgetLimit nullable 0..99999999.99, confirmationThreshold required 0..99999999.99}` | `ApiResponse<CurrentUserResponse>` | Requires `confirmUpdate=true`. Read-merge-write preserves omitted fields because backend PUT clears omitted nullable fields. No auto-retry. EGGETARIAN alias normalized to EGG (verified enum). |
+| `list_addresses` | Implemented | `/api/v1/users/me/addresses` (`DeliveryAddressController#list`) | GET | Bearer JWT | No | none | `ApiResponse<List<AddressResponse>>` | User-scoped. No userId arg. |
+| `create_address` | Implemented | `/api/v1/users/me/addresses` (`DeliveryAddressController#create`) | POST | Bearer JWT | Yes | `CreateAddressRequest {label HOME/WORK/OTHER, line1 req, line2, city req, state, postalCode 6 digits, lat/lng pair, contactPhone, isDefault bool}` | `201 ApiResponse<AddressResponse>` | `isDefault` defaults false; not auto-defaulted unless explicitly requested. No auto-retry. |
+| `update_address` | Implemented | `/api/v1/users/me/addresses/{id}` (`DeliveryAddressController#update`) | PUT | Bearer JWT | Yes | `UpdateAddressRequest` (same as create without `isDefault`) + path UUID | `ApiResponse<AddressResponse>` | UUID validated. Backend enforces ownership. No auto-retry. |
+| `set_default_address` | Implemented | `/api/v1/users/me/addresses/{id}/default` (`DeliveryAddressController#setDefault`) | PATCH | Bearer JWT | Yes | path UUID only | `ApiResponse<AddressResponse>` | UUID validated. Backend enforces ownership. No auto-retry. No fabricated success. |
+
+## Phase 5D additional customer tools (implemented)
+
+Verified against backend source (read-only) 2026-03-13 (`UserController`, `UserService`, `UpdateUserAllergiesRequest`, `UserAllergiesResponse`, `Allergen`, `InvalidAllergyRequestException`). See `docs/ALLERGY_MCP_TOOLS.md` for full schemas.
+
+| MCP tool | Status | Backend endpoint(s) (verified) | Method | Auth | Mutates | Request (verified) | Response | Safety notes |
+|---|---|---|---:|---:|---:|---|---|---|
+| `get_allergy_profile` | Implemented | `/api/v1/users/me/allergies` (`UserController#getCurrentUserAllergies`) | GET | Bearer JWT | No | none (user from JWT) | `ApiResponse<UserAllergiesResponse>`: `{allergens:[Allergen,...]}` sorted by enum name | No userId/token args. Returns empty list when no saved allergies. No credential/token leakage. |
+| `update_allergy_profile` | Implemented | `/api/v1/users/me/allergies` (`UserController#updateCurrentUserAllergies`) | PUT | Bearer JWT | Yes | `UpdateUserAllergiesRequest {allergens:[Allergen,...]}` (full replacement; empty list clears) + MCP `confirmUpdate=true` gate | `ApiResponse<UserAllergiesResponse>`: backend-confirmed `{allergens:[...]}` sorted by enum name | Requires explicit `confirmUpdate=true` before backend call. Local validation rejects unsupported enums, duplicates, null elements/list, unknown fields. No auto-retry. Does not change diet type or cart items. `allergensDeclared=false` remains unknown/unsafe. |
+
+## Phase 5E additional customer tools (implemented)
+
+Verified against backend source/jar (read-only) 2026-03-13.
+
+| MCP tool | Status | Backend endpoint(s) (verified) | Method | Auth | Mutates | Request (verified) | Response | Safety notes |
+|---|---|---|---:|---:|---:|---|---|---|
+| `list_orders` | Backend IMPLEMENTED / MCP IMPLEMENTED (Phase 5E) | `/api/v1/orders` (`OrderController#history`) | GET | Bearer JWT (per-request) | No | Query `OrderHistoryRequest`: `page` (int, default 0, 0..1_000_000), `size` (int, default 20, 1..50), `sort` (string optional, max 100; backend-validated; default `createdAt,desc,id,asc`). | `ApiResponse<PageResponse<OrderHistoryResponse>>`. `OrderHistoryResponse` (checkout-grouped): `{checkoutId, createdAt, grandTotal, currency, orders:[{orderId,restaurantId,restaurantName,status,grandTotal,itemCount}]}`. | Read-only. No userId/token args. Ownership enforced by backend (JWT identity). MCP returns checkout-grouped history as backend provides (not flattened). Empty history returns empty `checkouts` + page metadata. Untrusted notice included. |
+| `get_order_details` | Backend IMPLEMENTED / MCP IMPLEMENTED (Phase 5E) | `/api/v1/orders/{orderId}` (`OrderController#detail`) | GET | Bearer JWT (per-request) | No | Path `orderId` UUID. | `ApiResponse<OrderDetailResponse>`: `{orderId,checkoutId,restaurantId,restaurantName,status,paymentStatus,itemTotal,deliveryFee,taxes,discountTotal,grandTotal,currency,placedAt,cancelledAt,cancelReason,deliveryAddress:{label,line1,line2,city,state,postalCode,lat,lng,contactPhone},items:[{itemId,dishId,dishName,vegType,jainFriendly,spiceLevel,unitPrice,quantity,lineTotal,allergens}],statusHistory:[{fromStatus,toStatus,actorType,note,changedAt}]}`. | Read-only. Backend enforces ownership (non-owned/missing -> backend error mapped safely). No userId/token args. Order/restaurant/catalog text treated as untrusted. |
+| `get_restaurant_details` | Backend IMPLEMENTED / MCP IMPLEMENTED (Phase 5E) | `/api/v1/restaurants/{id}` (`RestaurantController#details`) | GET | Bearer JWT (per-request) | No | Path `id` (restaurantId string). | `ApiResponse<RestaurantDetailResponse>`: `{id,name,city,cuisine,description,lat,lng,rating,priceBand,isOpen,openHours,openTime,closeTime,closesNextDay}`. | Read-only. No userId/token args. Restaurant description/name/catalog text treated as untrusted; MCP includes untrusted catalog notice. |
+
+### Phase 5E backend verification notes
+
+- Verified from Spring Boot compiled controller/DTO classes in `../Twiggy-Genie-Backend/target/twiggy-genie-backend-0.0.1-SNAPSHOT.jar` and backend docs (`docs/backend/API_CONTRACTS.md`, `BACKEND_API_REFERENCE.md`, `API_INVENTORY_AND_TEST_COVERAGE.md`).
+- `GET /api/v1/orders` is checkout-grouped history (not flat order rows). MCP schema preserves this real shape.
+- `GET /api/v1/orders/{orderId}` ownership is enforced by backend; MCP does not expose user IDs and forwards only request-scoped JWT.
+- `GET /api/v1/restaurants/{id}` is authenticated in current backend security config (`anyRequest().authenticated()`).

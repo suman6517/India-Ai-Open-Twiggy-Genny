@@ -5,7 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from mcp_server.clients.backend_client import BackendApiClient
-from mcp_server.schemas.restaurants import SearchRestaurantsInput, SearchRestaurantsOutput
+from mcp_server.schemas.restaurants import (
+    GetRestaurantDetailsInput,
+    GetRestaurantDetailsOutput,
+    SearchRestaurantsInput,
+    SearchRestaurantsOutput,
+)
 from mcp_server.services._response import unwrap_api_data
 
 
@@ -37,3 +42,22 @@ class RestaurantService:
             "last": data.get("last"),
         }
         return SearchRestaurantsOutput.model_validate(page_payload)
+
+    async def get_restaurant_details(
+        self,
+        *,
+        client: BackendApiClient,
+        token: str,
+        request: GetRestaurantDetailsInput,
+    ) -> GetRestaurantDetailsOutput:
+        """Fetch restaurant details by ID using the verified backend endpoint."""
+
+        payload = await client.get_restaurant_details(
+            restaurant_id=request.restaurantId,
+            token=token,
+        )
+        data = unwrap_api_data(payload, context="get restaurant details")
+        if not isinstance(data, dict):
+            raise TypeError("get restaurant details response data must be an object")
+
+        return GetRestaurantDetailsOutput.model_validate({"restaurant": data})

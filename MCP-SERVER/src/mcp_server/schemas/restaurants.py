@@ -1,4 +1,4 @@
-"""Schemas for the search_restaurants MCP tool."""
+"""Schemas for restaurant search and details MCP tools."""
 
 from __future__ import annotations
 
@@ -106,4 +106,49 @@ class SearchRestaurantsOutput(ApiPage):
     """Structured output for the search_restaurants tool."""
 
     restaurants: list[RestaurantSummary]
+    untrusted_catalog_notice: str = UNTRUSTED_CATALOG_NOTICE
+
+
+class GetRestaurantDetailsInput(StrictInputModel):
+    """Input for fetching restaurant details by ID."""
+
+    restaurantId: str = Field(min_length=1, max_length=64)
+
+    @field_validator("restaurantId", mode="before")
+    @classmethod
+    def normalize_restaurant_id(cls, value: object) -> object:
+        """Trim restaurant ID."""
+
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class RestaurantDetail(BaseModel):
+    """Restaurant detail returned by GET /api/v1/restaurants/{id}."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    name: str
+    city: str | None = None
+    cuisine: str | None = None
+    description: str | None = None
+    lat: Decimal | None = None
+    lng: Decimal | None = None
+    rating: Decimal | None = None
+    priceBand: int | None = None
+    isOpen: bool | None = None
+    openHours: str | None = None
+    openTime: str | None = None
+    closeTime: str | None = None
+    closesNextDay: bool = False
+
+
+class GetRestaurantDetailsOutput(BaseModel):
+    """Structured output for get_restaurant_details."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    restaurant: RestaurantDetail
     untrusted_catalog_notice: str = UNTRUSTED_CATALOG_NOTICE
