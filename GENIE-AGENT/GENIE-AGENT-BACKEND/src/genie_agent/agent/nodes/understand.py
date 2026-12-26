@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -161,12 +162,85 @@ def _is_explicit_address_save_intent(message: str) -> bool:
     )
     # avoid accidental triggers like "what is my address"
     if "what" in m or "show" in m or "list" in m:
-        # but allow "show? no" - only block pure query forms
         if not action:
             return False
         if m.strip().startswith(("show", "list", "what")):
             return False
+    # avoid confusing "add address" with "add to cart" style? keep explicit
     return action
+
+
+def _extract_uuid(text: str) -> str | None:
+    import re
+
+    m = re.search(
+        r"\b([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\b",
+        text or "",
+    )
+    return m.group(1) if m else None
+
+
+def _is_explicit_address_delete_intent(message: str) -> bool:
+    m = (message or "").lower()
+    return any(
+        k in m
+        for k in ["delete address", "remove address", "delete my address", "remove my address"]
+    )
+
+
+def _is_explicit_address_default_intent(message: str) -> bool:
+    m = (message or "").lower()
+    if "default address" in m and any(
+        k in m for k in ["set", "make", "change", "mark", "use as default"]
+    ):
+        return True
+    return bool("set default" in m and "address" in m)
+
+
+def _is_explicit_address_update_intent(message: str) -> bool:
+    m = (message or "").lower()
+    if _is_explicit_address_default_intent(message):
+        return False
+    return any(
+        k in m
+        for k in [
+            "update address",
+            "edit address",
+            "change address",
+            "modify address",
+            "update my address",
+            "edit my address",
+        ]
+    )
+
+
+def _resolve_address_id(message: str, slots: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Return (address_id, ambiguity_reason)."""
+    uid = _extract_uuid(message or "")
+    if uid:
+        return uid, None
+    book = [a for a in (slots.get("address_book") or []) if isinstance(a, dict)]
+    m = (message or "").lower()
+    if "default" in m:
+        for a in book:
+            if a.get("isDefault"):
+                return str(a.get("id")), None
+    # label match
+    for label in ["home", "work", "other"]:
+        if re.search(rf"\b{label}\b", m):
+            matches = [a for a in book if str(a.get("label") or "").lower() == label]
+            if len(matches) == 1:
+                return str(matches[0].get("id")), None
+            if len(matches) > 1:
+                return None, f"Multiple {label} addresses found. Please specify the address ID."
+    # ordinal
+    ord_map = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2}
+    for k, v in ord_map.items():
+        if re.search(rf"\b{k}\b", m) and len(book) > v:
+            return str(book[v].get("id")), None
+    if len(book) == 1 and any(w in m for w in ["address", "it", "that one"]):
+        return str(book[0].get("id")), None
+    return None, None
 
 
 def _extract_address_fields(message: str) -> dict[str, Any]:
@@ -418,14 +492,93 @@ async def run(state: AgentState, *, llm_service: LLMService) -> dict[str, Any]:
                 "response": "Thanks for clarifying. I won't add that allergen to your profile. I still cannot treat undeclared dish allergen information as safe.",
             }
         # if unrelated answer, fall through to normal extraction
-    # Explicit address save (non-idempotent mutation) - only on explicit user request.
+    # Pending address action confirmation (create/update/set_default/delete)
+    pending_addr_action = dict((state.get("pending_address_action") or {}) or {})
+    if pending_addr_action.get("action"):
+        if _is_explicit_confirmation(user_message):
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": None,
+                "selected_tool_calls": [
+                    {
+                        "name": pending_addr_action["action"],
+                        "arguments": pending_addr_action.get("args") or {},
+                    }
+                ],
+                "safety_blocks": [],
+                "error": None,
+                "user_confirmed_address_action": True,
+                "pending_address_action": pending_addr_action,
+            }
+        if _is_explicit_denial(user_message):
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": None,
+                "selected_tool_calls": [],
+                "safety_blocks": [],
+                "error": None,
+                "user_confirmed_address_action": False,
+                "pending_address_action": {},
+                "response": "Okay, I won't make that address change.",
+            }
+        if user_message.strip().lower() in {"ok", "okay", "sure", "fine", "yep", "yeah"}:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": "I need explicit confirmation. Please reply with 'yes' to proceed with that address change, or 'no' to cancel.",
+                "selected_tool_calls": [],
+                "safety_blocks": [],
+                "error": None,
+                "user_confirmed_address_action": False,
+                "pending_address_action": pending_addr_action,
+            }
+
+    # Address selection for checkout preview (no mutation) - use default/specific address
+    msg_lower_addr = user_message.lower()
+    pick_addr = _extract_uuid(user_message)
+    wants_default = ("use default address" in msg_lower_addr) or (
+        "default address" in msg_lower_addr
+        and any(
+            k in msg_lower_addr
+            for k in ["use", "select", "choose", "deliver to", "ship to", "for delivery"]
+        )
+    )
+    if (pick_addr or wants_default) and any(
+        k in msg_lower_addr
+        for k in ["use", "select", "choose", "deliver", "address", "default", "preview", "checkout"]
+    ):
+        addr_id = pick_addr
+        if wants_default and not addr_id:
+            for a in merged_slots.get("address_book") or []:
+                if isinstance(a, dict) and a.get("isDefault"):
+                    addr_id = str(a.get("id"))
+                    break
+        if addr_id:
+            merged_slots["selected_address_id"] = addr_id
+            merged_slots["address_id"] = addr_id
+            if extraction.intent == IntentName.PREVIEW_ORDER or any(
+                k in msg_lower_addr for k in ["preview", "checkout", "place order", "order"]
+            ):
+                return {
+                    "intent": IntentName.PREVIEW_ORDER.value,
+                    "slots": merged_slots,
+                    "pending_clarification": None,
+                    "selected_tool_calls": [
+                        {"name": "preview_order", "arguments": {"addressId": addr_id}}
+                    ],
+                    "safety_blocks": [],
+                    "error": None,
+                }
+
+    # Explicit address mutations (confirmation required)
     if _is_explicit_address_save_intent(user_message):
         addr_fields = _extract_address_fields(user_message)
         required_missing = [
             k for k in ("line1", "city") if not str(addr_fields.get(k) or "").strip()
         ]
         if required_missing:
-            merged_slots["pending_address_save"] = {"intent": True, "fields": addr_fields}
             return {
                 "intent": extraction.intent.value,
                 "slots": merged_slots,
@@ -438,18 +591,149 @@ async def run(state: AgentState, *, llm_service: LLMService) -> dict[str, Any]:
                 "safety_blocks": [],
                 "error": None,
             }
-        merged_slots["pending_address_save"] = {
-            "intent": True,
-            "fields": addr_fields,
-            "confirmed_intent": True,
-        }
+        summary = (
+            f"Save address: line1={addr_fields.get('line1')}, city={addr_fields.get('city')}"
+            + (", default=true" if addr_fields.get("isDefault") else "")
+        )
         return {
             "intent": extraction.intent.value,
             "slots": merged_slots,
-            "pending_clarification": None,
-            "selected_tool_calls": [{"name": "create_address", "arguments": addr_fields}],
+            "pending_clarification": summary
+            + ". Please reply with 'yes' to confirm saving this address, or 'no' to cancel.",
+            "selected_tool_calls": [],
             "safety_blocks": [],
             "error": None,
+            "pending_address_action": {
+                "action": "create_address",
+                "args": addr_fields,
+                "summary": summary,
+            },
+            "user_confirmed_address_action": False,
+        }
+
+    if _is_explicit_address_delete_intent(user_message):
+        addr_id, amb = _resolve_address_id(user_message, merged_slots)
+        if amb:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": amb,
+                "selected_tool_calls": [],
+                "safety_blocks": [],
+                "error": None,
+            }
+        if not addr_id:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": "Which address should I delete? Please provide the address ID (I can list your addresses if you want).",
+                "selected_tool_calls": [{"name": "list_addresses", "arguments": {}}],
+                "safety_blocks": [],
+                "error": None,
+            }
+        summary = f"Delete address {addr_id}"
+        return {
+            "intent": extraction.intent.value,
+            "slots": merged_slots,
+            "pending_clarification": summary
+            + ". Please reply with 'yes' to confirm deletion, or 'no' to cancel.",
+            "selected_tool_calls": [],
+            "safety_blocks": [],
+            "error": None,
+            "pending_address_action": {
+                "action": "delete_address",
+                "args": {"addressId": addr_id},
+                "summary": summary,
+            },
+            "user_confirmed_address_action": False,
+        }
+
+    if _is_explicit_address_default_intent(user_message):
+        addr_id, amb = _resolve_address_id(user_message, merged_slots)
+        if amb:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": amb,
+                "selected_tool_calls": [],
+                "safety_blocks": [],
+                "error": None,
+            }
+        if not addr_id:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": "Which address should become the default? Please provide the address ID (I can list your addresses if you want).",
+                "selected_tool_calls": [{"name": "list_addresses", "arguments": {}}],
+                "safety_blocks": [],
+                "error": None,
+            }
+        summary = f"Set default address to {addr_id}"
+        return {
+            "intent": extraction.intent.value,
+            "slots": merged_slots,
+            "pending_clarification": summary
+            + ". Please reply with 'yes' to confirm, or 'no' to cancel.",
+            "selected_tool_calls": [],
+            "safety_blocks": [],
+            "error": None,
+            "pending_address_action": {
+                "action": "set_default_address",
+                "args": {"addressId": addr_id},
+                "summary": summary,
+            },
+            "user_confirmed_address_action": False,
+        }
+
+    if _is_explicit_address_update_intent(user_message):
+        addr_id, amb = _resolve_address_id(user_message, merged_slots)
+        fields = _extract_address_fields(user_message)
+        if amb:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": amb,
+                "selected_tool_calls": [],
+                "safety_blocks": [],
+                "error": None,
+            }
+        if not addr_id:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": "Which address should I update? Please provide the address ID (I can list your addresses if you want).",
+                "selected_tool_calls": [{"name": "list_addresses", "arguments": {}}],
+                "safety_blocks": [],
+                "error": None,
+            }
+        required_missing = [k for k in ("line1", "city") if not str(fields.get(k) or "").strip()]
+        if required_missing:
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": "To update that address I need the full address fields (PUT). Missing: "
+                + ", ".join(required_missing)
+                + ". Please provide as 'line1: ... , city: ...' (optional line2/state/postalCode/label/contactPhone).",
+                "selected_tool_calls": [],
+                "safety_blocks": [],
+                "error": None,
+            }
+        args = {"addressId": addr_id, **{k: v for k, v in fields.items() if k != "isDefault"}}
+        summary = f"Update address {addr_id} (line1={args.get('line1')}, city={args.get('city')})"
+        return {
+            "intent": extraction.intent.value,
+            "slots": merged_slots,
+            "pending_clarification": summary
+            + ". Please reply with 'yes' to confirm this update, or 'no' to cancel.",
+            "selected_tool_calls": [],
+            "safety_blocks": [],
+            "error": None,
+            "pending_address_action": {
+                "action": "update_address",
+                "args": args,
+                "summary": summary,
+            },
+            "user_confirmed_address_action": False,
         }
 
     pending_raw = state.get("pending_confirmation") or {}

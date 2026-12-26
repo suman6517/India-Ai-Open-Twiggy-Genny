@@ -9,6 +9,8 @@ from mcp_server.schemas.addresses import (
     AddressOutput,
     CreateAddressInput,
     CreateAddressOutput,
+    DeleteAddressInput,
+    DeleteAddressOutput,
     ListAddressesInput,
     ListAddressesOutput,
     SetDefaultAddressInput,
@@ -109,3 +111,18 @@ class AddressService:
         if not isinstance(data, dict):
             raise TypeError("set default address response data must be an object")
         return SetDefaultAddressOutput(address=_address_output_from_data(data))
+
+    async def delete_address(
+        self,
+        *,
+        client: BackendApiClient,
+        token: str,
+        request: DeleteAddressInput,
+    ) -> DeleteAddressOutput:
+        """Delete/deactivate an address owned by the authenticated user.
+
+        This is a non-idempotent mutation and must not be retried automatically.
+        """
+
+        await client.delete_address(address_id=str(request.addressId), token=token)
+        return DeleteAddressOutput(addressId=request.addressId)

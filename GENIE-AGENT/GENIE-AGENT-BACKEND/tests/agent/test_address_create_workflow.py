@@ -1,4 +1,4 @@
-"""Regression tests for explicit create_address workflow."""
+"""Regression tests for address workflow (create/update/default/delete)."""
 
 from __future__ import annotations
 
@@ -40,9 +40,49 @@ def _registry() -> MCPToolRegistry:
                 },
             ),
             MCPToolMetadata(
+                name="update_address",
+                description="",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "addressId": {"type": "string"},
+                        "line1": {"type": "string"},
+                        "city": {"type": "string"},
+                    },
+                    "required": ["addressId", "line1", "city"],
+                },
+            ),
+            MCPToolMetadata(
+                name="set_default_address",
+                description="",
+                input_schema={
+                    "type": "object",
+                    "properties": {"addressId": {"type": "string"}},
+                    "required": ["addressId"],
+                },
+            ),
+            MCPToolMetadata(
+                name="delete_address",
+                description="",
+                input_schema={
+                    "type": "object",
+                    "properties": {"addressId": {"type": "string"}},
+                    "required": ["addressId"],
+                },
+            ),
+            MCPToolMetadata(
                 name="list_addresses",
                 description="",
                 input_schema={"type": "object", "properties": {}},
+            ),
+            MCPToolMetadata(
+                name="preview_order",
+                description="",
+                input_schema={
+                    "type": "object",
+                    "properties": {"addressId": {"type": "string"}},
+                    "required": ["addressId"],
+                },
             ),
         ]
     )
@@ -61,28 +101,28 @@ def _cfg() -> dict[str, Any]:
     return {"configurable": {"auth_token": "t1"}}
 
 
-def test_tool_policy_allows_create_address_but_blocks_update_delete_like() -> None:
+def test_tool_policy_allows_supported_address_tools() -> None:
     assert is_tool_allowed("create_address") is True
-    assert is_tool_allowed("update_address") is False
-    assert is_tool_allowed("set_default_address") is False
+    assert is_tool_allowed("update_address") is True
+    assert is_tool_allowed("set_default_address") is True
+    assert is_tool_allowed("delete_address") is True
 
 
 @pytest.mark.asyncio
-async def test_explicit_save_address_with_required_fields_proposes_tool() -> None:
+async def test_create_address_requires_confirmation() -> None:
     state = {
         "user_message": "save address line1: 12 MG Road, city: Bengaluru, label: home",
         "messages": [],
         "slots": {},
     }
     out = await understand.run(state, llm_service=FakeLLM())
-    assert out["selected_tool_calls"][0]["name"] == "create_address"
-    args = out["selected_tool_calls"][0]["arguments"]
-    assert args["line1"] == "12 MG Road"
-    assert args["city"] == "Bengaluru"
+    assert out["selected_tool_calls"] == []
+    assert out["pending_address_action"]["action"] == "create_address"
+    assert "yes" in (out.get("pending_clarification") or "").lower()
 
 
 @pytest.mark.asyncio
-async def test_explicit_save_address_missing_required_fields_asks_clarification() -> None:
+async def test_create_address_missing_required_fields_asks_clarification() -> None:
     state = {"user_message": "save address line1: 12 MG Road", "messages": [], "slots": {}}
     out = await understand.run(state, llm_service=FakeLLM())
     assert out["selected_tool_calls"] == []
@@ -95,10 +135,37 @@ async def test_ambiguous_address_message_does_not_propose_create_address() -> No
     out = await understand.run(state, llm_service=FakeLLM())
     names = [c["name"] for c in out.get("selected_tool_calls", [])]
     assert "create_address" not in names
+    assert out.get("pending_address_action") in (None, {})
 
 
 @pytest.mark.asyncio
-async def test_execute_create_address_requires_explicit_intent_flag() -> None:
+async def test_confirm_pending_address_action_proposes_tool() -> None:
+    pending = {
+        "action": "create_address",
+        "args": {"line1": "12 MG Road", "city": "Bengaluru"},
+        "summary": "x",
+    }
+    state = {"user_message": "yes", "messages": [], "slots": {}, "pending_address_action": pending}
+    out = await understand.run(state, llm_service=FakeLLM())
+    assert out["selected_tool_calls"][0]["name"] == "create_address"
+    assert out["user_confirmed_address_action"] is True
+
+
+@pytest.mark.asyncio
+async def test_cancel_pending_address_action_clears() -> None:
+    pending = {
+        "action": "delete_address",
+        "args": {"addressId": "11111111-1111-1111-1111-111111111111"},
+        "summary": "x",
+    }
+    state = {"user_message": "no", "messages": [], "slots": {}, "pending_address_action": pending}
+    out = await understand.run(state, llm_service=FakeLLM())
+    assert out["selected_tool_calls"] == []
+    assert out["pending_address_action"] == {}
+
+
+@pytest.mark.asyncio
+async def test_execute_create_address_requires_explicit_confirmation() -> None:
     c = _client()
     c.call_tool = AsyncMock()
     state = {
@@ -111,7 +178,10 @@ async def test_execute_create_address_requires_explicit_intent_flag() -> None:
     }
     out = await execute_tools.run(state, mcp_client=c, config=_cfg())
     c.call_tool.assert_not_awaited()
-    assert "explicitly" in (out.get("response") or "").lower()
+    assert (
+        "confirm"
+        in ((out.get("pending_clarification") or "") + (out.get("response") or "")).lower()
+    )
 
 
 @pytest.mark.asyncio
@@ -124,13 +194,72 @@ async def test_failed_create_address_does_not_retry() -> None:
         ],
         "tool_iterations": 0,
         "tool_results": [],
-        "slots": {
-            "pending_address_save": {
-                "confirmed_intent": True,
-                "fields": {"line1": "12 MG Road", "city": "Bengaluru"},
-            }
+        "slots": {},
+        "pending_address_action": {
+            "action": "create_address",
+            "args": {"line1": "12 MG Road", "city": "Bengaluru"},
         },
+        "user_confirmed_address_action": True,
     }
     out = await execute_tools.run(state, mcp_client=c, config=_cfg())
     assert c.call_tool.await_count == 1
     assert out["tool_results"][-1]["is_error"] is True
+    assert out["pending_address_action"] is None
+
+
+@pytest.mark.asyncio
+async def test_delete_requires_confirmation_and_address_id() -> None:
+    state = {
+        "user_message": "delete address 11111111-1111-1111-1111-111111111111",
+        "messages": [],
+        "slots": {},
+    }
+    out = await understand.run(state, llm_service=FakeLLM())
+    assert out["pending_address_action"]["action"] == "delete_address"
+    assert (
+        out["pending_address_action"]["args"]["addressId"] == "11111111-1111-1111-1111-111111111111"
+    )
+
+
+@pytest.mark.asyncio
+async def test_set_default_requires_confirmation() -> None:
+    state = {
+        "user_message": "set default address 11111111-1111-1111-1111-111111111111",
+        "messages": [],
+        "slots": {},
+    }
+    out = await understand.run(state, llm_service=FakeLLM())
+    assert out["pending_address_action"]["action"] == "set_default_address"
+
+
+@pytest.mark.asyncio
+async def test_update_requires_full_fields() -> None:
+    state = {
+        "user_message": "update address 11111111-1111-1111-1111-111111111111 line1: 1 Main St",
+        "messages": [],
+        "slots": {},
+    }
+    out = await understand.run(state, llm_service=FakeLLM())
+    assert out.get("pending_address_action") in (None, {})
+    assert "city" in (out.get("pending_clarification") or "").lower()
+
+
+@pytest.mark.asyncio
+async def test_use_default_address_for_preview() -> None:
+    slots = {
+        "address_book": [
+            {
+                "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                "isDefault": True,
+                "line1": "x",
+                "city": "B",
+            }
+        ]
+    }
+    state = {"user_message": "use default address for preview", "messages": [], "slots": slots}
+    out = await understand.run(state, llm_service=FakeLLM())
+    assert out["selected_tool_calls"][0]["name"] == "preview_order"
+    assert (
+        out["selected_tool_calls"][0]["arguments"]["addressId"]
+        == "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    )

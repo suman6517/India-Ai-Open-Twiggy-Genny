@@ -178,6 +178,12 @@ class SetDefaultAddressInput(StrictInputModel):
     addressId: UUID
 
 
+class DeleteAddressInput(StrictInputModel):
+    """Input for deleting/deactivating an existing address owned by the authenticated user."""
+
+    addressId: UUID
+
+
 class AddressOutput(BaseModel):
     """Delivery address returned by backend address APIs."""
 
@@ -234,4 +240,14 @@ class SetDefaultAddressOutput(BaseModel):
 
     address: AddressOutput
     defaultUpdated: bool = True
+    untrusted_notice: str = UNTRUSTED_ADDRESS_NOTICE
+
+
+class DeleteAddressOutput(BaseModel):
+    """Result of deleting/deactivating an address."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    addressId: UUID
+    deleted: bool = True
     untrusted_notice: str = UNTRUSTED_ADDRESS_NOTICE

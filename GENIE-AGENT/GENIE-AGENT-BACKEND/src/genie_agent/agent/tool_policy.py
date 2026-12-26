@@ -12,14 +12,12 @@ MUTATION_TOOLS = {
     "create_address",
     "update_address",
     "set_default_address",
+    "delete_address",
 }
 
 # Always blocked from LLM-driven execution.
-# create_address is allowed only via explicit user-intent deterministic flow.
 BLOCKED_TOOLS = {
     "update_preferences",
-    "update_address",
-    "set_default_address",
 }
 
 # Requires deterministic confirmation state machine.

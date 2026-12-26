@@ -327,6 +327,15 @@ class BackendApiClient:
 
         return await self.patch(f"/api/v1/users/me/addresses/{address_id}/default", token=token)
 
+    async def delete_address(self, *, address_id: str, token: str) -> Any:
+        """Soft-delete/deactivate a delivery address for the authenticated user.
+
+        This is a non-idempotent mutation endpoint. Callers must not retry
+        automatically on ambiguous failures.
+        """
+
+        return await self.delete(f"/api/v1/users/me/addresses/{address_id}", token=token)
+
     async def get_allergy_profile(self, *, token: str) -> Any:
         """Fetch the authenticated user's saved allergy profile."""
 

@@ -61,6 +61,7 @@ class ConversationSlots(BaseModel):
     allergy_profile_known: bool = False
     pending_allergy_check: dict[str, Any] | None = None
     pending_address_save: dict[str, Any] | None = None
+    address_book: list[dict[str, Any]] = Field(default_factory=list)
     city: str | None = None
 
 
@@ -76,8 +77,10 @@ class AgentState(TypedDict, total=False):
     pending_clarification: str | None
     pending_confirmation: dict[str, Any]
     pending_cancellation: dict[str, Any]
+    pending_address_action: dict[str, Any]
     user_confirmed_order: bool
     user_confirmed_cancellation: bool
+    user_confirmed_address_action: bool
     selected_tool_calls: list[dict[str, Any]]
     tool_results: list[dict[str, Any]]
     tool_iterations: int

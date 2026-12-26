@@ -280,38 +280,81 @@ async def run(
                 "confirmUpdate": True,
             }
 
-        if name == "create_address":
-            pending_addr = slots.get("pending_address_save") or {}
-            if not pending_addr.get("confirmed_intent"):
+        if name in {"create_address", "update_address", "set_default_address", "delete_address"}:
+            pending_action = state.get("pending_address_action") or {}
+            if not (
+                bool(state.get("user_confirmed_address_action"))
+                and pending_action.get("action") == name
+            ):
                 return {
                     "selected_tool_calls": [],
                     "tool_results": results,
                     "safety_blocks": safety_blocks,
                     "slots": slots,
-                    "response": "I can only save an address when you explicitly ask me to. Please say 'save address' and provide line1 and city.",
+                    "pending_clarification": (
+                        "I can only perform address changes after explicit confirmation. "
+                        "Please confirm the pending address action with 'yes', or reply 'no' to cancel."
+                    ),
                 }
-            allowed = {
-                "line1",
-                "line2",
-                "city",
-                "state",
-                "postalCode",
-                "lat",
-                "lng",
-                "contactPhone",
-                "label",
-                "isDefault",
-            }
-            args = {k: v for k, v in (args or {}).items() if k in allowed}
-            missing_addr = [k for k in ("line1", "city") if not str(args.get(k) or "").strip()]
-            if missing_addr:
-                return {
-                    "selected_tool_calls": [],
-                    "tool_results": results,
-                    "safety_blocks": safety_blocks,
-                    "slots": slots,
-                    "pending_clarification": f"To save the address I need: {', '.join(missing_addr)}.",
+            if name == "create_address":
+                allowed = {
+                    "line1",
+                    "line2",
+                    "city",
+                    "state",
+                    "postalCode",
+                    "lat",
+                    "lng",
+                    "contactPhone",
+                    "label",
+                    "isDefault",
                 }
+                args = {k: v for k, v in (args or {}).items() if k in allowed}
+                missing_addr = [k for k in ("line1", "city") if not str(args.get(k) or "").strip()]
+                if missing_addr:
+                    return {
+                        "selected_tool_calls": [],
+                        "tool_results": results,
+                        "safety_blocks": safety_blocks,
+                        "slots": slots,
+                        "pending_clarification": f"To save the address I need: {', '.join(missing_addr)}.",
+                    }
+            if name == "update_address":
+                allowed = {
+                    "addressId",
+                    "line1",
+                    "line2",
+                    "city",
+                    "state",
+                    "postalCode",
+                    "lat",
+                    "lng",
+                    "contactPhone",
+                    "label",
+                }
+                args = {k: v for k, v in (args or {}).items() if k in allowed}
+                missing_addr = [
+                    k for k in ("addressId", "line1", "city") if not str(args.get(k) or "").strip()
+                ]
+                if missing_addr:
+                    return {
+                        "selected_tool_calls": [],
+                        "tool_results": results,
+                        "safety_blocks": safety_blocks,
+                        "slots": slots,
+                        "pending_clarification": f"To update the address I need: {', '.join(missing_addr)}.",
+                    }
+            if name in {"set_default_address", "delete_address"}:
+                allowed = {"addressId"}
+                args = {k: v for k, v in (args or {}).items() if k in allowed}
+                if not str(args.get("addressId") or "").strip():
+                    return {
+                        "selected_tool_calls": [],
+                        "tool_results": results,
+                        "safety_blocks": safety_blocks,
+                        "slots": slots,
+                        "pending_clarification": "Which address should I use? Please provide the address ID.",
+                    }
 
         if name == "preview_order":
             address_id = str(args.get("addressId") or args.get("address_id") or "")
@@ -432,6 +475,25 @@ async def run(
                     if rname:
                         slots["selected_restaurant_name"] = str(rname)
 
+            if name == "list_addresses" and isinstance(result.structured_content, dict):
+                sc = result.structured_content
+                addrs = sc.get("addresses")
+                if isinstance(addrs, list):
+                    slots["address_book"] = [a for a in addrs if isinstance(a, dict)]
+                    # keep selected address if still present
+                    if slots.get("selected_address_id") and not any(
+                        str(a.get("id")) == str(slots.get("selected_address_id"))
+                        for a in slots["address_book"]
+                    ):
+                        # don't drop silently; keep but it's stale
+                        pass
+            if (
+                name
+                in {"create_address", "update_address", "set_default_address", "delete_address"}
+                and not result.is_error
+            ):
+                # clear pending action after successful mutation
+                pass
             if name == "get_allergy_profile" and isinstance(result.structured_content, dict):
                 data = (
                     result.structured_content.get("data")
@@ -506,11 +568,23 @@ async def run(
             )
             break
 
+    pending_address_action = state.get("pending_address_action")
+    user_confirmed_address_action = bool(state.get("user_confirmed_address_action"))
+    # Address mutations are non-idempotent: never auto-retry. Clear pending action after attempt.
+    if any(
+        r.get("name")
+        in {"create_address", "update_address", "set_default_address", "delete_address"}
+        for r in results
+    ):
+        pending_address_action = None
+        user_confirmed_address_action = False
     return {
         "tool_results": results,
         "selected_tool_calls": [],
         "tool_iterations": iterations + 1,
         "safety_blocks": safety_blocks,
         "pending_confirmation": pending.model_dump(),
+        "pending_address_action": pending_address_action,
+        "user_confirmed_address_action": user_confirmed_address_action,
         "slots": slots,
     }

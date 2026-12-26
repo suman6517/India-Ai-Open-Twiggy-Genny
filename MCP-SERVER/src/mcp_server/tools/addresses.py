@@ -12,6 +12,8 @@ from mcp_server.clients.errors import BackendError, to_tool_error
 from mcp_server.schemas.addresses import (
     CreateAddressInput,
     CreateAddressOutput,
+    DeleteAddressInput,
+    DeleteAddressOutput,
     ListAddressesInput,
     ListAddressesOutput,
     SetDefaultAddressInput,
@@ -185,6 +187,34 @@ async def set_default_address(ctx: Context, *, addressId: UUID) -> SetDefaultAdd
         raise to_tool_error(exc) from exc
 
 
+_DELETE_ADDRESS_DESCRIPTION = (
+    "Delete (deactivate) an existing saved delivery address for the authenticated Twiggy Genie "
+    "customer using the verified backend endpoint. Use only when the user explicitly asks to "
+    "delete/remove an address and has confirmed the target address. Required field: addressId. "
+    "This is a meaningful mutation: do not retry automatically on ambiguous failures. "
+    "Authentication is handled by the MCP server from the request's Bearer token; do not pass "
+    "tokens or user IDs."
+)
+
+
+async def delete_address(ctx: Context, *, addressId: UUID) -> DeleteAddressOutput:
+    """Delete/deactivate a saved address for the current authenticated user."""
+
+    try:
+        request = DeleteAddressInput(addressId=addressId)
+    except ValidationError as exc:
+        raise ToolError(
+            f"Invalid delete_address input: {exc.errors()[0].get('msg', 'invalid input')}"
+        ) from exc
+
+    token = require_current_bearer_token()
+    client = get_backend_client(ctx)
+    try:
+        return await _service.delete_address(client=client, token=token, request=request)
+    except BackendError as exc:
+        raise to_tool_error(exc) from exc
+
+
 def register_address_tools(mcp: FastMCP) -> None:
     """Register address tools with the MCP server."""
 
@@ -196,3 +226,4 @@ def register_address_tools(mcp: FastMCP) -> None:
         name="set_default_address",
         description=_SET_DEFAULT_ADDRESS_DESCRIPTION,
     )
+    mcp.tool(delete_address, name="delete_address", description=_DELETE_ADDRESS_DESCRIPTION)
