@@ -11,6 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from genie_agent.agent.graph import build_graph
 from genie_agent.agent.llm import create_chat_model
 from genie_agent.agent.llm_service import LLMService
+from genie_agent.agent.structured_blocks import map_tool_results_to_structured_blocks
 from genie_agent.config.settings import Settings
 from genie_agent.mcp.client import MCPClient
 from genie_agent.services.auth_service import AuthService
@@ -74,7 +75,19 @@ class ChatService:
         result = await graph.ainvoke(cast(Any, state), config=config)
 
         response = str(result.get("response") or "I couldn't complete that request.")
-        await self._conversations.append_message(
-            conversation_id=conversation_id, user_id=user_id, role="assistant", content=response
+        structured_blocks = map_tool_results_to_structured_blocks(
+            list(result.get("tool_results") or [])
         )
-        return {"conversation_id": conversation_id, "response": response, "status": "ok"}
+        await self._conversations.append_message(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            role="assistant",
+            content=response,
+            structured_blocks=structured_blocks or None,
+        )
+        return {
+            "conversation_id": conversation_id,
+            "response": response,
+            "status": "ok",
+            "structured_blocks": structured_blocks,
+        }

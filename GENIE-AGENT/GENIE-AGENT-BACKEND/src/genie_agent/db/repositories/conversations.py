@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -34,6 +35,7 @@ class MessageRow:
     role: str
     content: str
     created_at: datetime
+    structured_blocks: list[dict[str, Any]] | None = None
 
 
 class ConversationRepository:
@@ -119,18 +121,29 @@ class ConversationRepository:
 
     async def append_message(self, pool: AsyncConnectionPool, row: MessageRow) -> None:
         q = sql.SQL(
-            "INSERT INTO {} (conversation_id, user_id, role, content, created_at) VALUES (%s,%s,%s,%s,%s)"
+            "INSERT INTO {} (conversation_id, user_id, role, content, created_at, structured_blocks) VALUES (%s,%s,%s,%s,%s,%s)"
         ).format(self._t("conversation_messages"))
+        blocks_json = (
+            json.dumps(row.structured_blocks) if row.structured_blocks is not None else None
+        )
         async with pool.connection() as conn:
             await conn.execute(
-                q, (row.conversation_id, row.user_id, row.role, row.content, row.created_at)
+                q,
+                (
+                    row.conversation_id,
+                    row.user_id,
+                    row.role,
+                    row.content,
+                    row.created_at,
+                    blocks_json,
+                ),
             )
 
     async def list_messages(
         self, pool: AsyncConnectionPool, *, conversation_id: UUID, user_id: str, limit: int = 100
     ) -> list[MessageRow]:
         q = sql.SQL(
-            "SELECT id, conversation_id, user_id, role, content, created_at FROM {} WHERE conversation_id=%s AND user_id=%s ORDER BY created_at ASC, id ASC LIMIT %s"
+            "SELECT id, conversation_id, user_id, role, content, created_at, structured_blocks FROM {} WHERE conversation_id=%s AND user_id=%s ORDER BY created_at ASC, id ASC LIMIT %s"
         ).format(self._t("conversation_messages"))
         async with pool.connection() as conn:
             cur = await conn.execute(q, (conversation_id, user_id, limit))
@@ -153,5 +166,36 @@ class ConversationRepository:
 
     def _msg_row(self, rec: Any) -> MessageRow:
         if isinstance(rec, dict):
-            return MessageRow(**rec)
-        return MessageRow(*rec)
+            blocks = rec.get("structured_blocks")
+            if isinstance(blocks, str):
+                try:
+                    blocks = json.loads(blocks)
+                except Exception:
+                    blocks = None
+            return MessageRow(
+                id=rec["id"],
+                conversation_id=rec["conversation_id"],
+                user_id=rec["user_id"],
+                role=rec["role"],
+                content=rec["content"],
+                created_at=rec["created_at"],
+                structured_blocks=blocks if isinstance(blocks, list) else None,
+            )
+        # tuple fallback
+        if len(rec) >= 7:
+            blocks = rec[6]
+            if isinstance(blocks, str):
+                try:
+                    blocks = json.loads(blocks)
+                except Exception:
+                    blocks = None
+            return MessageRow(
+                rec[0],
+                rec[1],
+                rec[2],
+                rec[3],
+                rec[4],
+                rec[5],
+                blocks if isinstance(blocks, list) else None,
+            )
+        return MessageRow(rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], None)

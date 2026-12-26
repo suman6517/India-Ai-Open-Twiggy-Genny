@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from genie_agent.schemas.structured_content import ChatStructuredBlock
+
 
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -21,6 +23,7 @@ class ChatResponse(BaseModel):
     conversation_id: UUID | str
     response: str
     status: str = "ok"
+    structured_blocks: list[ChatStructuredBlock] = Field(default_factory=list)
 
 
 class ConversationSummary(BaseModel):
@@ -40,6 +43,7 @@ class ConversationMessage(BaseModel):
     role: str
     content: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    structured_blocks: list[ChatStructuredBlock] | None = None
 
 
 class ConversationDetail(BaseModel):

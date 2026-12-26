@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from psycopg_pool import AsyncConnectionPool
@@ -52,7 +53,13 @@ class ConversationService:
         return await self._repo.list_owned(self._pool, user_id=user_id, limit=limit)
 
     async def append_message(
-        self, *, conversation_id: UUID, user_id: str, role: str, content: str
+        self,
+        *,
+        conversation_id: UUID,
+        user_id: str,
+        role: str,
+        content: str,
+        structured_blocks: list[dict[str, Any]] | None = None,
     ) -> None:
         await self._repo.append_message(
             self._pool,
@@ -63,6 +70,7 @@ class ConversationService:
                 role=role,
                 content=content,
                 created_at=datetime.now(UTC),
+                structured_blocks=structured_blocks,
             ),
         )
         await self._repo.touch(

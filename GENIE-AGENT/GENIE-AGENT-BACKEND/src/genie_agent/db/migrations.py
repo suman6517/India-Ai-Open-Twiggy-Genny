@@ -82,7 +82,13 @@ async def ensure_genie_schema_and_tables(*, pool: AsyncConnectionPool, schema: s
             "CREATE INDEX IF NOT EXISTS conversation_messages_conv_created_idx ON {}.conversation_messages (conversation_id, created_at, id)"
         ).format(s),
         sql.SQL(
+            "ALTER TABLE {}.conversation_messages ADD COLUMN IF NOT EXISTS structured_blocks JSONB"
+        ).format(s),
+        sql.SQL(
             "INSERT INTO {}.schema_migrations (version) VALUES ('001_genie_core') ON CONFLICT (version) DO NOTHING"
+        ).format(s),
+        sql.SQL(
+            "INSERT INTO {}.schema_migrations (version) VALUES ('002_message_structured_blocks') ON CONFLICT (version) DO NOTHING"
         ).format(s),
     ]
     async with pool.connection() as conn, conn.transaction():

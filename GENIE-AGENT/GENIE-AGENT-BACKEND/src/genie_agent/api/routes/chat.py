@@ -108,7 +108,14 @@ async def get_conversation(
             last_message_preview=conv.last_message_preview,
         ),
         messages=[
-            ConversationMessage(role=m.role, content=m.content, created_at=m.created_at)
+            ConversationMessage.model_validate(
+                {
+                    "role": m.role,
+                    "content": m.content,
+                    "created_at": m.created_at,
+                    "structured_blocks": m.structured_blocks,
+                }
+            )
             for m in msgs
         ],
     )
