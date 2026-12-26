@@ -24,7 +24,8 @@ Scaffolding is complete in this phase. No dependencies installed and no full cha
 - **Milestone A (done):** AgentState/messages reducer, confirmation/slot schemas, chat/conversation API schemas (no JWT in state).
 - **Milestone B (done):** configurable OpenAI LLM integration (`init_chat_model`), structured intent/entity extraction schema, LLM factory/service (DI), safe provider error mapping, prompt separated from logic.
 - **Milestone C (done):** LangGraph `StateGraph` with `understand -> (clarify|validate) -> validate -> respond -> END`; structured intent extraction, deterministic clarify/validate, grounded response generation, LLM failure handling, no MCP execution/mutations.
-- **Milestone D+:** MCP tool execution, guardrails enforcement, persistence/checkpointer, chat/conversation endpoints, SSE/tool activity.
+- **Milestone D (done):** runtime MCP tool discovery (19 tools), MCP->LangChain tool spec conversion, intent-driven tool selection, `execute_tools` node via existing `MCPClient` (request-scoped JWT from runtime config), schema/allowlist validation, mutation policy blocking (`place_order/cancel_order/update_preferences/update_allergy_profile/address` mutations blocked in D), no mutation auto-retry, max tool-iteration limit, tool error handling.
+- **Milestone E+:** deterministic ordering confirmation/guardrails enforcement, persistence/checkpointer, chat/conversation endpoints, SSE/tool activity.
 
 ## Phase 4 - Guardrails and confirmation
 - Deterministic diet/allergen/budget checks on tool inputs/results.

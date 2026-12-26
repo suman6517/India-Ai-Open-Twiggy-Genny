@@ -31,3 +31,4 @@
 ### Mutation safety
 - No auto-retry for non-idempotent MCP mutations.
 - On ambiguous failure, report uncertainty and suggest safe read-back.
+- Milestone D execution policy blocks high-risk mutations (`place_order`, `cancel_order`, `update_preferences`, `update_allergy_profile`, address mutations) until Milestone E confirmation/flows are enforced.

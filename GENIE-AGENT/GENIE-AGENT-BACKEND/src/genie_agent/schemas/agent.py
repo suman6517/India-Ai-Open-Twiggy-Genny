@@ -58,3 +58,23 @@ class IntentExtraction(BaseModel):
     requires_clarification: bool = False
     clarification_question: str | None = None
     safety_notes: list[str] = Field(default_factory=list)
+
+
+class PlannedToolCall(BaseModel):
+    """A proposed MCP tool call."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    arguments: dict[str, object] = Field(default_factory=dict)
+    reason: str | None = None
+
+
+class ToolPlan(BaseModel):
+    """LLM-proposed tool plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool_calls: list[PlannedToolCall] = Field(default_factory=list)
+    requires_clarification: bool = False
+    clarification_question: str | None = None

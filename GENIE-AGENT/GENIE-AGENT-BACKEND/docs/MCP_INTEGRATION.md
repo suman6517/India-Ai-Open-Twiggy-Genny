@@ -58,7 +58,14 @@ For ambiguous transport/timeouts on mutations, return unknown-outcome guidance a
   secrets or internal traces.
 - Treat missing MCP server/config as startup/runtime error with clear operator message.
 
+## Agent integration (Milestone D)
+
+- `agent/graph.py` injects `MCPClient` (DI) and passes request auth via LangGraph runtime config (`configurable.auth_token`), not state.
+- `agent/nodes/execute_tools.py` discovers tools when needed, validates tool name/required args against discovered schema, enforces mutation policy, executes via `MCPClient.call_tool`, and normalizes results.
+- `mcp/tooling.py` converts discovered MCP tools to LangChain-compatible tool specs (name/description/input schema).
+- Max tool iterations limited in routing/execute node to prevent loops.
+
 ## Open questions
 
 - Whether MCP server is stateless in deployment (`MCP_STATELESS_HTTP`); client should support either.
-- Whether to use official MCP Python SDK client directly, LangChain MCP adapters, or both.
+- Whether to use official MCP Python SDK client directly, LangChain MCP adapters, or both (current: SDK + langchain-mcp-adapters session helper).

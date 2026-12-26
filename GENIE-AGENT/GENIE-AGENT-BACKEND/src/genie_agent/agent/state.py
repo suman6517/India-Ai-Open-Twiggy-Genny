@@ -71,6 +71,7 @@ class AgentState(TypedDict, total=False):
     pending_confirmation: dict[str, Any]
     selected_tool_calls: list[dict[str, Any]]
     tool_results: list[dict[str, Any]]
+    tool_iterations: int
     safety_blocks: list[str]
     response: str
     error: str | None
