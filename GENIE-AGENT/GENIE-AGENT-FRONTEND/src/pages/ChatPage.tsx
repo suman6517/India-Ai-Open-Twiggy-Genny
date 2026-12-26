@@ -14,6 +14,7 @@ import { ApiError } from "@/lib/api/client";
 import { ROUTES } from "@/lib/constants";
 import { useAuthStore } from "@/stores/auth-store";
 import { chatKeys, useConversationQuery, useConversationsQuery, useDeleteConversationMutation } from "@/features/chat/useConversations";
+import { ChatRichContent } from "@/components/chat/ChatRichContent";
 import type { ConversationMessage } from "@/lib/types/chat";
 
 type UiMessage = {
@@ -21,16 +22,21 @@ type UiMessage = {
   role: "user" | "assistant";
   content: string;
   pending?: boolean;
+  structuredBlocks?: unknown;
 };
 
 function toUiMessages(messages: ConversationMessage[]): UiMessage[] {
   return messages
     .filter((m) => m.role === "user" || m.role === "assistant")
-    .map((m, index) => ({
-      id: `${m.role}-${m.created_at ?? index}-${index}`,
-      role: m.role as "user" | "assistant",
-      content: m.content,
-    }));
+    .map((m, index) => {
+      const maybe = m as ConversationMessage & { structured_blocks?: unknown; structuredBlocks?: unknown };
+      return {
+        id: `${m.role}-${m.created_at ?? index}-${index}`,
+        role: m.role as "user" | "assistant",
+        content: m.content,
+        structuredBlocks: maybe.structured_blocks ?? maybe.structuredBlocks,
+      };
+    });
 }
 
 export function ChatPage() {
@@ -291,9 +297,14 @@ export function ChatPage() {
                         <span>Thinking...</span>
                       </div>
                     ) : message.role === "assistant" ? (
-                      <div className="chat-markdown max-w-none">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
-                      </div>
+                      <>
+                        {message.content.trim() && (
+                          <div className="chat-markdown max-w-none">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+                          </div>
+                        )}
+                        <ChatRichContent blocks={message.structuredBlocks} />
+                      </>
                     ) : (
                       <p className="whitespace-pre-wrap">{message.content}</p>
                     )}
