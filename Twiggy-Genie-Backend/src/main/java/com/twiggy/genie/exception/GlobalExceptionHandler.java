@@ -48,6 +48,11 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    @ExceptionHandler(DuplicatePhoneException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicatePhone(DuplicatePhoneException ex) {
+        return error(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(InvalidRegistrationException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidRegistration(InvalidRegistrationException ex) {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());

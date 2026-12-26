@@ -11,18 +11,28 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { login, register as registerApi } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
+import { extractFieldErrors, getSafeErrorMessage } from "@/lib/api/errors";
 import { ROUTES } from "@/lib/constants";
 import { useAuthStore } from "@/stores/auth-store";
 
+const passwordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters.")
+  .max(72, "Password must be at most 72 characters.")
+  .refine((v) => /[a-z]/.test(v), "Password must contain at least one lowercase letter.")
+  .refine((v) => /[A-Z]/.test(v), "Password must contain at least one uppercase letter.")
+  .refine((v) => /[0-9]/.test(v), "Password must contain at least one number.")
+  .refine((v) => /[^A-Za-z0-9]/.test(v), "Password must contain at least one special character.");
+
 const schema = z.object({
   displayName: z.string().trim().min(1, "Full name is required.").max(100, "Name is too long."),
-  email: z.string().trim().email("Enter a valid email address."),
+  email: z.string().trim().min(1, "Email is required.").email("Enter a valid email address."),
   phone: z
     .string()
     .trim()
     .optional()
     .refine((v) => !v || /^[0-9+\-\s()]{7,20}$/.test(v), "Enter a valid phone number."),
-  password: z.string().min(8, "Password must be at least 8 characters.").max(72, "Password is too long."),
+  password: passwordSchema,
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -41,6 +51,11 @@ export function RegisterPage() {
 
   if (session) return <Navigate to={ROUTES.chat} replace />;
 
+  const clearFieldError = (field: keyof FormValues) => {
+    if (form.formState.errors[field]) form.clearErrors(field);
+    if (submitError) setSubmitError(null);
+  };
+
   const onSubmit = form.handleSubmit(async (values) => {
     setSubmitError(null);
     try {
@@ -51,7 +66,7 @@ export function RegisterPage() {
         displayName: values.displayName.trim(),
         ...(phone ? { phone } : {}),
       });
-      // Auto-login for a smooth flow, then continue to preferences.
+      // Auto-login for a smooth flow, then continue to chat.
       const result = await login({ email: values.email.trim(), password: values.password });
       setSession({
         token: result.session_token,
@@ -61,7 +76,23 @@ export function RegisterPage() {
       });
       navigate(ROUTES.chat, { replace: true });
     } catch (err) {
-      setSubmitError(err instanceof ApiError ? err.message : "Unable to create your account. Please try again.");
+      const fieldErrors = extractFieldErrors(err);
+      const entries = Object.entries(fieldErrors) as Array<[keyof FormValues, string]>;
+      if (entries.length > 0) {
+        for (const [field, message] of entries) form.setError(field, { type: "server", message });
+        // keep a general message only when there is no field mapping
+        return;
+      }
+
+      const fallback = "Unable to create your account. Please try again.";
+      if (err instanceof ApiError) {
+        // Avoid leaking internal details; show safe backend message when meaningful.
+        const safe = getSafeErrorMessage(err, fallback);
+        // If it was a validation error but unmappable, show generic safe message.
+        setSubmitError(err.code === "validation_error" ? "Please check your details and try again." : safe);
+      } else {
+        setSubmitError(fallback);
+      }
     }
   });
 
@@ -84,19 +115,19 @@ export function RegisterPage() {
             <form onSubmit={onSubmit} className="space-y-4" noValidate>
               <div className="space-y-2">
                 <Label htmlFor="displayName">Full name</Label>
-                <Input id="displayName" autoComplete="name" placeholder="Your name" {...form.register("displayName")} />
+                <Input id="displayName" autoComplete="name" placeholder="Your name" {...form.register("displayName", { onChange: () => clearFieldError("displayName") })} />
                 {form.formState.errors.displayName && <p className="text-xs text-destructive">{form.formState.errors.displayName.message}</p>}
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" autoComplete="email" placeholder="you@example.com" {...form.register("email")} />
+                <Input id="email" type="email" autoComplete="email" placeholder="you@example.com" {...form.register("email", { onChange: () => clearFieldError("email") })} />
                 {form.formState.errors.email && <p className="text-xs text-destructive">{form.formState.errors.email.message}</p>}
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="phone">Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                <Input id="phone" type="tel" autoComplete="tel" placeholder="+91 98765 43210" {...form.register("phone")} />
+                <Input id="phone" type="tel" autoComplete="tel" placeholder="+91 98765 43210" {...form.register("phone", { onChange: () => clearFieldError("phone") })} />
                 {form.formState.errors.phone && <p className="text-xs text-destructive">{form.formState.errors.phone.message}</p>}
               </div>
 
@@ -109,7 +140,7 @@ export function RegisterPage() {
                     autoComplete="new-password"
                     placeholder="At least 8 characters"
                     className="pr-10"
-                    {...form.register("password")}
+                    {...form.register("password", { onChange: () => clearFieldError("password") })}
                   />
                   <button
                     type="button"

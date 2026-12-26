@@ -9,8 +9,11 @@ from fastapi.responses import JSONResponse
 logger = logging.getLogger(__name__)
 
 
-def _error_payload(message: str, code: str) -> dict[str, object]:
-    return {"error": {"code": code, "message": message}}
+def _error_payload(message: str, code: str, details: object | None = None) -> dict[str, object]:
+    err: dict[str, object] = {"code": code, "message": message}
+    if details:
+        err["details"] = details
+    return {"error": err}
 
 
 async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -18,7 +21,23 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
     _ = request
     if not isinstance(exc, HTTPException):
         return await unhandled_exception_handler(request, exc)
-    detail = exc.detail if isinstance(exc.detail, str) else "Request failed"
+    details = None
+    if isinstance(exc.detail, str):
+        detail = exc.detail
+    elif isinstance(exc.detail, dict):
+        msg = exc.detail.get("message")
+        detail = msg if isinstance(msg, str) and msg else "Request failed"
+        raw_details = exc.detail.get("details")
+        if isinstance(raw_details, dict):
+            # keep only safe string:string field errors
+            safe = {
+                str(k): str(v)
+                for k, v in raw_details.items()
+                if isinstance(k, str) and isinstance(v, str)
+            }
+            details = safe or None
+    else:
+        detail = "Request failed"
     code = "http_error"
     if exc.status_code == 401:
         code = "unauthorized"
@@ -28,7 +47,7 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
         code = "not_found"
     return JSONResponse(
         status_code=exc.status_code,
-        content=_error_payload(detail, code),
+        content=_error_payload(detail, code, details),
         headers=exc.headers,
     )
 

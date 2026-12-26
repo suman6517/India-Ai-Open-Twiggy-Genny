@@ -65,6 +65,14 @@ class ChatService:
             "conversation_id": str(conversation_id),
             "user_id": user_id,
             "user_message": message,
+            # Current-turn scoped output fields (preserve slots/pending confirmations)
+            "tool_results": [],
+            "selected_tool_calls": [],
+            "pending_clarification": None,
+            "safety_blocks": [],
+            "response": "",
+            "error": None,
+            "tool_iterations": 0,
         }
         config: RunnableConfig = {
             "configurable": {

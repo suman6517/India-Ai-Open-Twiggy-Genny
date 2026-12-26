@@ -460,9 +460,71 @@ async def run(
                             if len(matches) == 1:
                                 slots["selected_restaurant_id"] = matches[0]["id"]
                                 slots["selected_restaurant_name"] = matches[0]["name"]
+                                slots["restaurant_id"] = matches[0]["id"]
+                                slots["restaurant_name"] = matches[0]["name"]
+                            elif len(matches) > 1:
+                                slots["_restaurant_ambiguous"] = [m["name"] for m in matches[:5]]
                         if len(candidates) == 1:
                             slots["selected_restaurant_id"] = candidates[0]["id"]
                             slots["selected_restaurant_name"] = candidates[0]["name"]
+                            slots["restaurant_id"] = candidates[0]["id"]
+                            slots["restaurant_name"] = candidates[0]["name"]
+                # Follow-up: if user asked for restaurant details and we uniquely resolved an ID, fetch details now.
+                pending_details = slots.get("pending_restaurant_details") or {}
+                if pending_details.get("requested") and not slots.get("_restaurant_ambiguous"):
+                    rid = slots.get("selected_restaurant_id") or slots.get("restaurant_id")
+                    qname = str(args.get("name") or "").strip().lower()
+                    if rid and (
+                        not qname
+                        or str(slots.get("selected_restaurant_name") or "").strip().lower() == qname
+                        or len(slots.get("restaurant_candidates") or []) == 1
+                    ):
+                        try:
+                            details_result = await mcp_client.call_tool(
+                                name="get_restaurant_details",
+                                arguments={"restaurantId": rid},
+                                auth_token=auth_token,
+                            )
+                            results.append(
+                                {
+                                    "name": "get_restaurant_details",
+                                    "arguments": {"restaurantId": rid},
+                                    "is_error": details_result.is_error,
+                                    "structured_content": details_result.structured_content,
+                                    "content": details_result.content,
+                                    "mutation": False,
+                                }
+                            )
+                            slots["pending_restaurant_details"] = {
+                                "requested": False,
+                                "resolved": True,
+                            }
+                        except MCPClientError as exc:
+                            results.append(
+                                {
+                                    "name": "get_restaurant_details",
+                                    "arguments": {"restaurantId": rid},
+                                    "is_error": True,
+                                    "error": exc.message,
+                                    "code": exc.code,
+                                    "mutation": False,
+                                }
+                            )
+                            slots["pending_restaurant_details"] = {
+                                "requested": False,
+                                "resolved": False,
+                            }
+                    elif slots.get("_restaurant_ambiguous"):
+                        names = slots.pop("_restaurant_ambiguous")
+                        return {
+                            "tool_results": results,
+                            "selected_tool_calls": [],
+                            "tool_iterations": iterations + 1,
+                            "safety_blocks": safety_blocks,
+                            "pending_confirmation": pending.model_dump(),
+                            "slots": slots,
+                            "pending_clarification": f"I found multiple matching restaurants ({', '.join(names)}). Which one do you mean?",
+                        }
 
             if name == "get_restaurant_details" and isinstance(result.structured_content, dict):
                 sc = result.structured_content
@@ -472,8 +534,11 @@ async def run(
                     rname = data.get("name") or data.get("restaurantName")
                     if rid:
                         slots["selected_restaurant_id"] = str(rid)
+                        slots["restaurant_id"] = str(rid)
                     if rname:
                         slots["selected_restaurant_name"] = str(rname)
+                        slots["restaurant_name"] = str(rname)
+                slots["pending_restaurant_details"] = {"requested": False, "resolved": True}
 
             if name == "list_addresses" and isinstance(result.structured_content, dict):
                 sc = result.structured_content
@@ -578,7 +643,23 @@ async def run(
     ):
         pending_address_action = None
         user_confirmed_address_action = False
-    return {
+    response = None
+    if any(r.get("name") == "get_restaurant_details" and not r.get("is_error") for r in results):
+        um = str(state.get("user_message") or "").lower()
+        asked_address = any(k in um for k in ["address", "location", "located", "where is"])
+        asked_phone = any(k in um for k in ["phone", "contact number", "call"])
+        missing = []
+        if asked_address:
+            missing.append("exact street address")
+        if asked_phone:
+            missing.append("phone number")
+        if missing:
+            response = (
+                "Here are the verified restaurant details I found. The verified source does not currently provide "
+                + " or ".join(missing)
+                + " for this restaurant."
+            )
+    out = {
         "tool_results": results,
         "selected_tool_calls": [],
         "tool_iterations": iterations + 1,
@@ -588,3 +669,6 @@ async def run(
         "user_confirmed_address_action": user_confirmed_address_action,
         "slots": slots,
     }
+    if response:
+        out["response"] = response
+    return out

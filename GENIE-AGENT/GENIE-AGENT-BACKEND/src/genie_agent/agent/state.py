@@ -49,6 +49,7 @@ class ConversationSlots(BaseModel):
     selected_restaurant_id: str | None = None
     selected_restaurant_name: str | None = None
     restaurant_candidates: list[dict[str, str]] = Field(default_factory=list)
+    pending_restaurant_details: dict[str, Any] | None = None
     selected_dish_ids: list[str] = Field(default_factory=list)
     selected_dish_names: list[str] = Field(default_factory=list)
     cart_item_ids: list[str] = Field(default_factory=list)

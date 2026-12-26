@@ -291,6 +291,22 @@ def _propose_tool_calls(
         elif s.get("restaurant_name"):
             args["name"] = s["restaurant_name"]
         calls = [PlannedToolCall(name="search_restaurants", arguments=args)]
+    elif intent == IntentName.GET_RESTAURANT_DETAILS.value:
+        rid = s.get("restaurant_id") or s.get("selected_restaurant_id")
+        if rid:
+            calls = [
+                PlannedToolCall(name="get_restaurant_details", arguments={"restaurantId": rid})
+            ]
+        elif s.get("restaurant_name"):
+            args = {"name": s["restaurant_name"]}
+            if s.get("city"):
+                args["city"] = s["city"]
+            calls = [PlannedToolCall(name="search_restaurants", arguments=args)]
+            # execute_tools will follow up with get_restaurant_details when uniquely resolved
+        else:
+            clarification = (
+                "Which restaurant do you want details for? Please share the restaurant name."
+            )
     elif intent == IntentName.VIEW_MENU.value:
         if s.get("restaurant_id"):
             calls = [
@@ -399,11 +415,50 @@ async def run(state: AgentState, *, llm_service: LLMService) -> dict[str, Any]:
             "error": None,
         }
 
-    # If user clearly asked for menu and we resolved a restaurant, prefer VIEW_MENU.
     msg_lower = user_message.lower()
     asks_menu = any(
         k in msg_lower for k in ["menu", "dishes", "what do they have", "what does", "show items"]
     )
+    asks_restaurant_details = any(
+        k in msg_lower
+        for k in [
+            "restaurant details",
+            "details of",
+            "detail of",
+            "about the restaurant",
+            "about restaurant",
+            "address of",
+            "exact address",
+            "full address",
+            "location of",
+            "where is",
+            "located",
+            "phone number",
+            "contact number",
+            "phone of",
+            "call them",
+            "opening hours",
+            "open hours",
+            "timings",
+            "when does",
+            "close time",
+            "open time",
+            "restaurant info",
+            "info about",
+        ]
+    ) and not any(
+        k in msg_lower
+        for k in [
+            "my address",
+            "delivery address",
+            "save address",
+            "add address",
+            "update address",
+            "delete address",
+            "set default",
+        ]
+    )
+    # If user clearly asked for menu and we resolved a restaurant, prefer VIEW_MENU.
     if (
         asks_menu
         and merged_slots.get("restaurant_id")
@@ -413,10 +468,32 @@ async def run(state: AgentState, *, llm_service: LLMService) -> dict[str, Any]:
         extraction = extraction.model_copy(
             update={
                 "intent": IntentName.VIEW_MENU,
+                "confidence": max(extraction.confidence, 0.9),
                 "requires_clarification": False,
                 "missing_information": [],
             }
         )
+    if asks_restaurant_details and extraction.intent in {
+        IntentName.UNKNOWN,
+        IntentName.DISCOVER_RESTAURANTS,
+        IntentName.CLARIFY,
+        IntentName.GET_RESTAURANT_DETAILS,
+    }:
+        extraction = extraction.model_copy(
+            update={
+                "intent": IntentName.GET_RESTAURANT_DETAILS,
+                "confidence": max(extraction.confidence, 0.9),
+                "requires_clarification": False,
+                "missing_information": [],
+            }
+        )
+        merged_slots["pending_restaurant_details"] = {
+            "requested": True,
+            "query": user_message,
+            "name": merged_slots.get("restaurant_name")
+            or merged_slots.get("selected_restaurant_name"),
+            "city": merged_slots.get("city"),
+        }
     pending_allergy = dict((merged_slots.get("pending_allergy_check") or {}) or {})
     if pending_allergy.get("asked") and not pending_allergy.get("resolved"):
         ans = user_message.strip().lower()

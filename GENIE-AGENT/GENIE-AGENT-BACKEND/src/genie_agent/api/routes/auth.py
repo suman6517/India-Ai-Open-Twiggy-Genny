@@ -21,6 +21,13 @@ from genie_agent.schemas.auth import (
 from genie_agent.services.auth_service import AuthService
 from genie_agent.services.spring_auth_client import SpringAuthClientError
 
+
+def _http_detail(exc: SpringAuthClientError) -> str | dict[str, object]:
+    if exc.details:
+        return {"message": exc.message, "details": exc.details}
+    return exc.message
+
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
@@ -38,7 +45,7 @@ async def register(payload: RegisterRequest, svc: AuthSvc) -> RegisterResponse:
         data = await svc.register(payload.model_dump(exclude_none=True))
     except SpringAuthClientError as exc:
         status = exc.status_code or 400
-        raise HTTPException(status_code=status, detail=exc.message) from exc
+        raise HTTPException(status_code=status, detail=_http_detail(exc)) from exc
     return RegisterResponse.model_validate(data)
 
 
@@ -86,7 +93,7 @@ async def eval_token(payload: EvalTokenRequest, svc: AuthSvc) -> EvalSessionResp
         data = await svc.create_eval_session(payload.model_dump())
     except SpringAuthClientError as exc:
         status = exc.status_code or 400
-        raise HTTPException(status_code=status, detail=exc.message) from exc
+        raise HTTPException(status_code=status, detail=_http_detail(exc)) from exc
     return EvalSessionResponse.model_validate(data)
 
 
@@ -97,5 +104,5 @@ async def eval_session(payload: EvalTokenRequest, svc: AuthSvc) -> EvalSessionRe
         data = await svc.create_eval_session(payload.model_dump())
     except SpringAuthClientError as exc:
         status = exc.status_code or 400
-        raise HTTPException(status_code=status, detail=exc.message) from exc
+        raise HTTPException(status_code=status, detail=_http_detail(exc)) from exc
     return EvalSessionResponse.model_validate(data)

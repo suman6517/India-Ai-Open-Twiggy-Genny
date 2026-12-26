@@ -9,6 +9,7 @@ class IntentName(StrEnum):
     """Supported high-level user intents."""
 
     DISCOVER_RESTAURANTS = "discover_restaurants"
+    GET_RESTAURANT_DETAILS = "get_restaurant_details"
     VIEW_MENU = "view_menu"
     ADD_TO_CART = "add_to_cart"
     VIEW_CART = "view_cart"

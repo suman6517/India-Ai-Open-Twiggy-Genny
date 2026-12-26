@@ -11,12 +11,18 @@ class SpringAuthClientError(RuntimeError):
     """Safe Spring auth client error."""
 
     def __init__(
-        self, message: str, *, status_code: int | None = None, code: str = "auth_error"
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        code: str = "auth_error",
+        details: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.code = code
+        self.details = details or {}
 
 
 class SpringAuthClient:
@@ -58,9 +64,29 @@ class SpringAuthClient:
 
         if resp.status_code not in ok:
             raw_msg = body.get("message")
-            msg = raw_msg if isinstance(raw_msg, str) else "Authentication request failed."
+            msg = (
+                raw_msg
+                if isinstance(raw_msg, str) and raw_msg.strip()
+                else "Authentication request failed."
+            )
+            details: dict[str, str] = {}
+            raw_errors = body.get("errors")
+            if isinstance(raw_errors, dict):
+                for k, v in raw_errors.items():
+                    if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                        details[k.strip()] = v.strip()
+            # Preserve safe field-level validation details; avoid useless generic-only message.
+            if details and msg.strip().lower() in {
+                "validation failed",
+                "request validation failed",
+            }:
+                # keep message compact and safe
+                parts = list(details.values())
+                msg = parts[0] if len(parts) == 1 else "Validation failed: " + "; ".join(parts[:3])
             code = "auth_unauthorized" if resp.status_code in {401, 403} else "auth_rejected"
-            raise SpringAuthClientError(msg, status_code=resp.status_code, code=code)
+            raise SpringAuthClientError(
+                msg, status_code=resp.status_code, code=code, details=details or None
+            )
         return body
 
     async def register(self, payload: dict[str, Any]) -> dict[str, Any]:

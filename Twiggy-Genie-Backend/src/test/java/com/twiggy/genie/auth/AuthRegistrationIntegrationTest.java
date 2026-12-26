@@ -60,7 +60,7 @@ class AuthRegistrationIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
-    @Autowired private AppUserRepository appUserRepository;
+    @MockitoSpyBean private AppUserRepository appUserRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbcTemplate;
 
@@ -141,6 +141,79 @@ class AuthRegistrationIntegrationTest {
 
         assertThat(appUserRepository.count()).isEqualTo(1);
         assertThat(userProfileRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Registration with a new phone number succeeds")
+    void registerWithNewPhoneSucceeds() throws Exception {
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registrationJson("newphone@example.com", VALID_PASSWORD, "Phone User", "+919999999999")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.email").value("newphone@example.com"));
+
+        AppUser user = appUserRepository.findByEmail("newphone@example.com").orElseThrow();
+        assertThat(user.getPhone()).isEqualTo("+919999999999");
+    }
+
+    @Test
+    @DisplayName("Duplicate phone number returns 409 with safe message and creates no second user")
+    void duplicatePhoneReturnsConflict() throws Exception {
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registrationJson("phone1@example.com", VALID_PASSWORD, "First User", "+919876543210")))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registrationJson("phone2@example.com", VALID_PASSWORD, "Second User", "+919876543210")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message")
+                        .value("This phone number is already registered."));
+
+        assertThat(appUserRepository.count()).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM app_users WHERE phone = ?", Long.class, "+919876543210"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Concurrent/race duplicate phone is mapped safely by DB unique constraint")
+    void duplicatePhoneRaceReturnsConflict() throws Exception {
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registrationJson("race1@example.com", VALID_PASSWORD, "First User", "+918888888888")))
+                .andExpect(status().isCreated());
+
+        // Force precheck miss to exercise DB unique-index handling path.
+        org.mockito.Mockito.doReturn(false).when(appUserRepository).existsByPhone("+918888888888");
+
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registrationJson("race2@example.com", VALID_PASSWORD, "Second User", "+918888888888")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message")
+                        .value("This phone number is already registered."));
+
+        assertThat(appUserRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Unrelated database conflict does not become duplicate-phone error")
+    void unrelatedDataIntegrityConflictIsNotMappedAsDuplicatePhone() throws Exception {
+        doThrow(new DataIntegrityViolationException("forced unrelated constraint",
+                new RuntimeException("violates unique constraint \"some_other_constraint\"")))
+                .when(userProfileRepository).save(any(UserProfile.class));
+
+        mockMvc.perform(post(REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registrationJson("unrelated@example.com", VALID_PASSWORD, "User", "+917777777777")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message")
+                        .value("The request conflicts with existing data"));
     }
 
     @Test

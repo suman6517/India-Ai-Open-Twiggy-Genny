@@ -10,6 +10,7 @@ import com.twiggy.genie.enums.AccountStatus;
 import com.twiggy.genie.enums.UserRole;
 import com.twiggy.genie.exception.AccountUnavailableException;
 import com.twiggy.genie.exception.DuplicateEmailException;
+import com.twiggy.genie.exception.DuplicatePhoneException;
 import com.twiggy.genie.exception.InvalidCredentialsException;
 import com.twiggy.genie.exception.InvalidRegistrationException;
 import com.twiggy.genie.repository.AppUserRepository;
@@ -50,6 +51,9 @@ public class AuthService {
         if (appUserRepository.existsByEmail(email)) {
             throw new DuplicateEmailException();
         }
+        if (request.phone() != null && appUserRepository.existsByPhone(request.phone())) {
+            throw new DuplicatePhoneException();
+        }
         if (request.password().getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_PASSWORD_BYTES) {
             throw new InvalidRegistrationException("Password must not exceed 72 bytes");
         }
@@ -69,12 +73,15 @@ public class AuthService {
         user.addRole(UserRole.ROLE_CUSTOMER);
 
         try {
-            // Flush now so the unique-email constraint is translated inside
-            // this transaction instead of surfacing at commit time.
+            // Flush now so unique constraints are translated inside this
+            // transaction instead of surfacing at commit time.
             appUserRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException ex) {
             if (isEmailUniqueViolation(ex)) {
                 throw new DuplicateEmailException();
+            }
+            if (isPhoneUniqueViolation(ex)) {
+                throw new DuplicatePhoneException();
             }
             throw ex;
         }
@@ -142,5 +149,10 @@ public class AuthService {
     private static boolean isEmailUniqueViolation(DataIntegrityViolationException ex) {
         String detail = ex.getMostSpecificCause().getMessage();
         return detail != null && detail.contains("uk_app_users_email");
+    }
+
+    private static boolean isPhoneUniqueViolation(DataIntegrityViolationException ex) {
+        String detail = ex.getMostSpecificCause().getMessage();
+        return detail != null && detail.contains("ix_app_users_phone_unique");
     }
 }
