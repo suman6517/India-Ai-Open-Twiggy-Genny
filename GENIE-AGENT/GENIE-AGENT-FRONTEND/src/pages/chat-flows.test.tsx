@@ -282,6 +282,7 @@ describe("Chat and conversations", () => {
           preview: {
             cartId: "c1",
             addressId: "a1",
+            address: { id: "a1", label: "HOME", line1: "12 MG Road", city: "Bengaluru", isDefault: true },
             restaurantGroups: [{ restaurantId: "r1", restaurantName: "Spice Garden", items: [{ dishId: "d1", dishName: "Paneer Tikka", quantity: 1, lineTotal: 260 }] }],
             itemTotal: 260,
             deliveryFee: 30,
@@ -302,7 +303,33 @@ describe("Chat and conversations", () => {
     await screen.findByText("Here is your checkout preview.");
     expect(screen.getAllByText(/Checkout preview/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/Preview only/i)).toBeInTheDocument();
+    expect(screen.getByText(/Delivery address/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/12 MG Road/i).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /place order/i })).not.toBeInTheDocument();
+  });
+
+  it("renders addresses structured block and composes chat instruction from action", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage.mockResolvedValue({
+      conversation_id: "conv-1",
+      response: "Here are your saved addresses.",
+      status: "ok",
+      structured_blocks: [
+        { type: "addresses", addresses: [{ id: "addr-1", label: "HOME", line1: "12 MG Road", city: "Bengaluru", isDefault: true }] },
+      ],
+    });
+
+    renderChat();
+    await user.type(screen.getByLabelText(/message genie/i), "Show my addresses");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("Here are your saved addresses.");
+    expect((await screen.findAllByText("HOME")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Default/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /delete/i }));
+    expect(screen.getByRole("dialog", { name: /delete address/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /send to genie/i }));
+    expect(screen.getByLabelText(/message genie/i)).toHaveValue("Please delete address addr-1.");
   });
 
   it("keeps evaluator and customer session types separate (evaluator token used as-is)", async () => {

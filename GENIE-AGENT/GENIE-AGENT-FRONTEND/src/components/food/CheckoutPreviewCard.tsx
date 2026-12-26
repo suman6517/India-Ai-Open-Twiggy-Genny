@@ -1,4 +1,4 @@
-import { AlertTriangle, ReceiptText, ShieldCheck } from "lucide-react";
+import { AlertTriangle, MapPin, ReceiptText, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { CheckoutPreview } from "@/lib/types/food";
 
@@ -21,6 +21,21 @@ export function CheckoutPreviewCard({ preview }: { preview: CheckoutPreview }) {
         <div className="rounded-xl border border-[#F2E7C8] bg-[#FFFCF2] px-3 py-2.5 text-xs leading-5 text-[#8A5A00]">
           <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" />Preview only. This does not place an order. Explicit confirmation is required before placing any order.</p>
         </div>
+
+        {(preview.address || preview.addressId) && (
+          <div className="rounded-xl border border-border/70 bg-[#FCFAFF] p-3">
+            <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><MapPin className="size-3.5 text-[#7C3AED]" />Delivery address</p>
+            {preview.address ? (
+              <div className="mt-1 text-sm text-foreground">
+                <p className="font-medium">{preview.address.label ? `${preview.address.label} ${preview.address.isDefault ? "(default)" : ""}` : "Selected address"}</p>
+                <p className="mt-0.5 text-muted-foreground">{[preview.address.line1, preview.address.line2, preview.address.city, preview.address.state, preview.address.postalCode].filter(Boolean).join(", ")}</p>
+                {preview.address.contactPhone && <p className="mt-1 text-xs text-muted-foreground">Phone: {preview.address.contactPhone}</p>}
+              </div>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">Address ID: {preview.addressId}</p>
+            )}
+          </div>
+        )}
 
         {preview.restaurantGroups.map((group) => (
           <div key={group.restaurantId} className="rounded-xl border border-border/70 bg-[#FCFAFF] p-3">

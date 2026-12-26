@@ -75,9 +75,22 @@ export type CheckoutPreviewGroup = {
   grandTotal?: number | string | null;
 };
 
+export type CheckoutAddress = {
+  id: string;
+  label?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
+  contactPhone?: string | null;
+  isDefault?: boolean | null;
+};
+
 export type CheckoutPreview = {
   cartId?: string;
   addressId?: string;
+  address?: CheckoutAddress | null;
   restaurantGroups: CheckoutPreviewGroup[];
   itemTotal?: number | string | null;
   deliveryFee?: number | string | null;

@@ -1,3 +1,4 @@
+import type { Address } from "@/lib/types/address";
 import type { Cart, CheckoutPreview, MenuDish, OrderStatus, OrderTracking, RestaurantSummary } from "@/lib/types/food";
 
 // Explicit frontend-side structured blocks. These are rendered ONLY when provided
@@ -39,6 +40,17 @@ export type OrderTrackingBlock = {
   tracking: OrderTracking;
 };
 
+export type AddressesBlock = {
+  type: "addresses";
+  addresses: Address[];
+};
+
+export type AddressDetailsBlock = {
+  type: "address_details";
+  address: Address;
+  deleted?: boolean;
+};
+
 export type ChatStructuredBlock =
   | RestaurantsBlock
   | RestaurantDetailsBlock
@@ -46,7 +58,9 @@ export type ChatStructuredBlock =
   | CartBlock
   | CheckoutPreviewBlock
   | OrderSummaryBlock
-  | OrderTrackingBlock;
+  | OrderTrackingBlock
+  | AddressesBlock
+  | AddressDetailsBlock;
 
 export type UnknownChatBlock = { type: string; [key: string]: unknown };
 
@@ -63,6 +77,20 @@ function asRestaurant(v: unknown): RestaurantSummary | null {
 function asDish(v: unknown): MenuDish | null {
   if (!isObj(v) || !isStr(v.id) || !isStr(v.name)) return null;
   return v as unknown as MenuDish;
+}
+
+function asAddress(v: unknown): Address | null {
+  if (!isObj(v) || !isStr(v.id)) return null;
+  const a: Address = { id: v.id };
+  if (isStr(v.label)) a.label = v.label;
+  if (isStr(v.line1)) a.line1 = v.line1;
+  if (isStr(v.line2)) a.line2 = v.line2;
+  if (isStr(v.city)) a.city = v.city;
+  if (isStr(v.state)) a.state = v.state;
+  if (isStr(v.postalCode)) a.postalCode = v.postalCode;
+  if (isStr(v.contactPhone)) a.contactPhone = v.contactPhone;
+  if (typeof v.isDefault === "boolean") a.isDefault = v.isDefault;
+  return a;
 }
 
 export function normalizeStructuredBlocks(input: unknown): ChatStructuredBlock[] {
@@ -100,6 +128,16 @@ export function normalizeStructuredBlocks(input: unknown): ChatStructuredBlock[]
       }
       case "order_tracking": {
         if (isObj(item.tracking) && isStr(item.tracking.orderId) && isStr(item.tracking.status)) out.push({ type: "order_tracking", tracking: item.tracking as unknown as OrderTracking });
+        break;
+      }
+      case "addresses": {
+        const addresses = isArr(item.addresses) ? item.addresses.map(asAddress).filter((x): x is Address => x !== null) : null;
+        if (addresses) out.push({ type: "addresses", addresses });
+        break;
+      }
+      case "address_details": {
+        const address = asAddress(item.address);
+        if (address) out.push({ type: "address_details", address, deleted: typeof item.deleted === "boolean" ? item.deleted : undefined });
         break;
       }
       default:

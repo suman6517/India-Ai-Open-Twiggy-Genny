@@ -244,6 +244,14 @@ export function ChatPage() {
     void actuallySend(draft);
   };
 
+  const handleComposeInstruction = (instruction: string) => {
+    setDraft(instruction);
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Genie"]');
+      el?.focus();
+    });
+  };
+
   const handleRetry = () => {
     if (lastFailedMessage) {
       void actuallySend(lastFailedMessage);
@@ -309,7 +317,7 @@ export function ChatPage() {
                             <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
                           </div>
                         )}
-                        <ChatRichContent blocks={message.structuredBlocks} />
+                        <ChatRichContent blocks={message.structuredBlocks} onComposeInstruction={handleComposeInstruction} />
                       </>
                     ) : (
                       <p className="whitespace-pre-wrap">{message.content}</p>
