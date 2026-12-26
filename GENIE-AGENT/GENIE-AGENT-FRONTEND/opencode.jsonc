@@ -1,0 +1,41 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "frontend-architect",
+  "permissions": [
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "*",
+      "effect": "allow"
+    }
+  ],
+  "agents": {
+    "frontend-architect": {
+      "mode": "primary"
+    },
+    "react-developer": {
+      "mode": "subagent"
+    },
+    "ui-ux-designer": {
+      "mode": "subagent"
+    },
+    "api-integration-specialist": {
+      "mode": "subagent"
+    },
+    "frontend-security-reviewer": {
+      "mode": "subagent"
+    },
+    "frontend-test-engineer": {
+      "mode": "subagent"
+    }
+  }
+}
