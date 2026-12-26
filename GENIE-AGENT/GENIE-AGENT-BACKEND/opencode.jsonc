@@ -1,0 +1,43 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "backend-architect",
+
+  "permissions": [
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "*",
+      "effect": "allow"
+    }
+  ],
+
+  "agents": {
+    "backend-architect": {
+      "mode": "primary"
+    },
+    "python-developer": {
+      "mode": "subagent"
+    },
+    "langgraph-specialist": {
+      "mode": "subagent"
+    },
+    "mcp-integration-specialist": {
+      "mode": "subagent"
+    },
+    "security-reviewer": {
+      "mode": "subagent"
+    },
+    "test-engineer": {
+      "mode": "subagent"
+    }
+  }
+}
