@@ -192,7 +192,7 @@ async def test_cart_view_and_tracking() -> None:
 
 
 @pytest.mark.asyncio
-async def test_blocked_mutation_not_executed() -> None:
+async def test_cancel_requires_explicit_confirmation() -> None:
     client = _client(_reg())
     svc = FakeService(
         IntentExtraction(
@@ -203,10 +203,10 @@ async def test_blocked_mutation_not_executed() -> None:
     )
     graph = build_graph(llm_service=svc, mcp_client=client)
     result = await graph.ainvoke(
-        {"user_message": "cancel order", "messages": [], "slots": {}}, config=_cfg()
+        {"user_message": "cancel order o1", "messages": [], "slots": {}}, config=_cfg()
     )
     client.call_tool.assert_not_awaited()
-    assert result["tool_results"][0]["blocked"] is True
+    assert "explicitly confirm" in (result.get("response") or "").lower()
 
 
 @pytest.mark.asyncio
@@ -298,9 +298,7 @@ async def test_missing_auth_timeout_connection_and_no_retry() -> None:
     )
     await execute_tools.run(
         {
-            "selected_tool_calls": [
-                {"name": "add_to_cart", "arguments": {"dishId": "d1", "quantity": 1}}
-            ],
+            "selected_tool_calls": [{"name": "preview_order", "arguments": {"addressId": "a1"}}],
             "tool_iterations": 0,
             "tool_results": [],
         },

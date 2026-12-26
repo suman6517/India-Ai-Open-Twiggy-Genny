@@ -14,34 +14,21 @@ MUTATION_TOOLS = {
     "set_default_address",
 }
 
-# Milestone D boundaries: block high-risk mutations until Milestone E flows.
-BLOCKED_TOOLS_MILESTONE_D = {
-    "place_order",
-    "cancel_order",
+# Always blocked from LLM-driven execution in this milestone.
+BLOCKED_TOOLS = {
     "update_preferences",
-    "update_allergy_profile",
     "create_address",
     "update_address",
     "set_default_address",
 }
 
-READ_TOOLS = {
-    "search_restaurants",
-    "get_restaurant_details",
-    "get_menu",
-    "view_cart",
-    "track_order",
-    "list_orders",
-    "get_order_details",
-    "get_current_user",
-    "get_allergy_profile",
-    "list_addresses",
-}
+# Requires deterministic confirmation state machine.
+CONFIRMATION_REQUIRED_TOOLS = {"place_order", "cancel_order"}
 
 
 def is_tool_allowed(name: str) -> bool:
-    """Whether tool may be executed in Milestone D."""
-    return name not in BLOCKED_TOOLS_MILESTONE_D
+    """Whether tool may be executed by graph (subject to preflight)."""
+    return name not in BLOCKED_TOOLS
 
 
 def is_mutation_tool(name: str) -> bool:

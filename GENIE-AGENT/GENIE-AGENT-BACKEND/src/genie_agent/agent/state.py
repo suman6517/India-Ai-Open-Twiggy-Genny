@@ -17,8 +17,10 @@ class ConfirmationStatus(StrEnum):
     PREVIEWED = "previewed"
     AWAITING_USER_CONFIRMATION = "awaiting_user_confirmation"
     CONFIRMED = "confirmed"
+    ORDER_PLACED = "order_placed"
     EXPIRED = "expired"
     INVALIDATED = "invalidated"
+    REJECTED = "rejected"
 
 
 class PendingConfirmation(BaseModel):
@@ -55,6 +57,8 @@ class ConversationSlots(BaseModel):
     budget_limit: float | None = None
     dietary_preference: str | None = None
     allergens: list[str] = Field(default_factory=list)
+    allergy_profile_known: bool = False
+    pending_allergy_check: dict[str, Any] | None = None
     city: str | None = None
 
 
@@ -69,6 +73,9 @@ class AgentState(TypedDict, total=False):
     slots: dict[str, Any]
     pending_clarification: str | None
     pending_confirmation: dict[str, Any]
+    pending_cancellation: dict[str, Any]
+    user_confirmed_order: bool
+    user_confirmed_cancellation: bool
     selected_tool_calls: list[dict[str, Any]]
     tool_results: list[dict[str, Any]]
     tool_iterations: int

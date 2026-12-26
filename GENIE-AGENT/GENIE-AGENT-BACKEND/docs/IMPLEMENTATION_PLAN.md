@@ -25,7 +25,8 @@ Scaffolding is complete in this phase. No dependencies installed and no full cha
 - **Milestone B (done):** configurable OpenAI LLM integration (`init_chat_model`), structured intent/entity extraction schema, LLM factory/service (DI), safe provider error mapping, prompt separated from logic.
 - **Milestone C (done):** LangGraph `StateGraph` with `understand -> (clarify|validate) -> validate -> respond -> END`; structured intent extraction, deterministic clarify/validate, grounded response generation, LLM failure handling, no MCP execution/mutations.
 - **Milestone D (done):** runtime MCP tool discovery (19 tools), MCP->LangChain tool spec conversion, intent-driven tool selection, `execute_tools` node via existing `MCPClient` (request-scoped JWT from runtime config), schema/allowlist validation, mutation policy blocking (`place_order/cancel_order/update_preferences/update_allergy_profile/address` mutations blocked in D), no mutation auto-retry, max tool-iteration limit, tool error handling.
-- **Milestone E+:** deterministic ordering confirmation/guardrails enforcement, persistence/checkpointer, chat/conversation endpoints, SSE/tool activity.
+- **Milestone E (done):** deterministic guardrail modules (diet/allergens/budget/confirmation/untrusted_content), preflight checks before add_to_cart/preview/place/cancel, confirmation state machine (preview->awaiting explicit confirmation->placed; invalidated/expired/rejected), ambiguous confirmation rejection, cart-change invalidation, budget threshold check, policy allows guarded place/cancel while keeping profile/address/allergy updates blocked.
+- **Milestone F+:** persistence/checkpointer, chat/conversation endpoints, SSE/tool activity, fuller end-to-end guardrail coverage.
 
 ## Phase 4 - Guardrails and confirmation
 - Deterministic diet/allergen/budget checks on tool inputs/results.
