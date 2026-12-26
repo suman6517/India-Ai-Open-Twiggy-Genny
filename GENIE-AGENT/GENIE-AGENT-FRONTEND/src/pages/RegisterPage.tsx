@@ -59,7 +59,7 @@ export function RegisterPage() {
         sessionType: "customer",
         expiresIn: result.expires_in,
       });
-      navigate(ROUTES.eval, { replace: true });
+      navigate(ROUTES.chat, { replace: true });
     } catch (err) {
       setSubmitError(err instanceof ApiError ? err.message : "Unable to create your account. Please try again.");
     }

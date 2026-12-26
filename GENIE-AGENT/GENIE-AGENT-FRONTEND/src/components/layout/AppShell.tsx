@@ -8,13 +8,29 @@ import { ROUTES } from "@/lib/constants";
 import { logout as logoutApi } from "@/lib/api/auth";
 import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
+import type { ConversationSummary } from "@/lib/types/chat";
 
 type AppShellProps = {
   children: React.ReactNode;
   onNewChat?: () => void;
+  conversations?: ConversationSummary[];
+  activeConversationId?: string | null;
+  onSelectConversation?: (id: string) => void;
+  onDeleteConversation?: (id: string) => void;
+  deletingConversationId?: string | null;
+  isLoadingConversations?: boolean;
 };
 
-export function AppShell({ children, onNewChat }: AppShellProps) {
+export function AppShell({
+  children,
+  onNewChat,
+  conversations,
+  activeConversationId,
+  onSelectConversation,
+  onDeleteConversation,
+  deletingConversationId,
+  isLoadingConversations,
+}: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
@@ -23,6 +39,11 @@ export function AppShell({ children, onNewChat }: AppShellProps) {
 
   const handleNewChat = () => {
     onNewChat?.();
+    setMobileOpen(false);
+  };
+
+  const handleSelectConversation = (id: string) => {
+    onSelectConversation?.(id);
     setMobileOpen(false);
   };
 
@@ -48,6 +69,12 @@ export function AppShell({ children, onNewChat }: AppShellProps) {
           onToggle={() => setCollapsed((value) => !value)}
           onNewChat={handleNewChat}
           user={session?.user}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onSelectConversation={handleSelectConversation}
+          onDeleteConversation={onDeleteConversation}
+          deletingConversationId={deletingConversationId}
+          isLoadingConversations={isLoadingConversations}
           onLogout={session ? handleLogout : undefined}
         />
       </div>
@@ -73,6 +100,12 @@ export function AppShell({ children, onNewChat }: AppShellProps) {
             onToggle={() => setMobileOpen(false)}
             onNewChat={handleNewChat}
             user={session?.user}
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            onSelectConversation={handleSelectConversation}
+            onDeleteConversation={onDeleteConversation}
+            deletingConversationId={deletingConversationId}
+            isLoadingConversations={isLoadingConversations}
             onLogout={session ? handleLogout : undefined}
           />
         </div>

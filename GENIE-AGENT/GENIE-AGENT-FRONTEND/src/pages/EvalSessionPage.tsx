@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2, MapPin, Wallet } from "lucide-react";
+import { AlertTriangle, Loader2, MapPin, Wallet } from "lucide-react";
 import { BrandMark } from "@/components/brand/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,8 +33,9 @@ type FormValues = z.infer<typeof schema>;
 export function EvalSessionPage() {
   const navigate = useNavigate();
   const setSession = useAuthStore((s) => s.setSession);
-  const existingUser = useAuthStore((s) => s.session?.user ?? null);
+  const existingSession = useAuthStore((s) => s.session);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [allowReplaceCustomerSession, setAllowReplaceCustomerSession] = useState(false);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -43,6 +44,8 @@ export function EvalSessionPage() {
 
   const selectedDiet = useWatch({ control: form.control, name: "diet" });
   const selectedAllergens = useWatch({ control: form.control, name: "allergens" }) ?? [];
+  const hasCustomerSession = existingSession?.sessionType === "customer";
+  const isBlockedByCustomerSession = hasCustomerSession && !allowReplaceCustomerSession;
 
   const toggleAllergen = (allergen: string) => {
     const current = form.getValues("allergens");
@@ -54,6 +57,7 @@ export function EvalSessionPage() {
   };
 
   const onSubmit = form.handleSubmit(async (values) => {
+    if (isBlockedByCustomerSession) return;
     setSubmitError(null);
     try {
       const result = await createEvalSession({
@@ -64,14 +68,14 @@ export function EvalSessionPage() {
       });
       setSession({
         token: result.session_token,
-        user: existingUser,
+        user: existingSession?.user ?? null,
         sessionType: "evaluation",
         expiresIn: result.expires_in ?? null,
       });
       navigate(ROUTES.chat, { replace: true });
     } catch (err) {
       setSubmitError(
-        err instanceof ApiError ? err.message : "Unable to save preferences. Please try again.",
+        err instanceof ApiError ? err.message : "Unable to start evaluator session. Please try again.",
       );
     }
   });
@@ -86,13 +90,45 @@ export function EvalSessionPage() {
         </div>
         <Card className="border-border/70 bg-white/80 shadow-card backdrop-blur-sm">
           <CardHeader className="space-y-2 text-center">
-            <p className="text-xs font-medium uppercase tracking-[0.16em] text-[#7C3AED]">Personalize Genie</p>
-            <CardTitle className="font-display text-3xl">Your food preferences</CardTitle>
-            <CardDescription className="mx-auto max-w-md text-[15px]">
-              Help Genie recommend food that fits your taste, dietary needs, and budget.
+            <p className="text-xs font-medium uppercase tracking-[0.16em] text-[#7C3AED]">Competition access</p>
+            <CardTitle className="font-display text-3xl">Evaluator session</CardTitle>
+            <CardDescription className="mx-auto max-w-lg text-[15px]">
+              This is for competition evaluators. It creates a separate evaluation session using the
+              backend evaluation endpoint. It is not used for normal customer registration or
+              permanent customer preference saving.
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {isBlockedByCustomerSession && (
+              <div className="mb-6 rounded-2xl border border-[#F2DCCB] bg-[#FFF9F5] p-4">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-[#FFF0E8] text-[#C96A2B]">
+                    <AlertTriangle className="size-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">You are signed in as a customer</p>
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                      Starting an evaluator session will replace your current customer session in this
+                      browser. This action is only intended for competition evaluation.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={() => navigate(ROUTES.chat)}>
+                        Go back to chat
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setAllowReplaceCustomerSession(true)}
+                      >
+                        Continue as evaluator
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <form onSubmit={onSubmit} className="space-y-6" noValidate>
               <div className="space-y-3">
                 <Label>Diet type</Label>
@@ -119,7 +155,7 @@ export function EvalSessionPage() {
               <div className="space-y-3">
                 <div>
                   <Label>Allergies / ingredients to avoid</Label>
-                  <p className="mt-1 text-xs text-muted-foreground">Select any that apply. Genie will use this to avoid unsafe suggestions.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Select any that apply. The evaluator session will use these preferences for this session.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {ALLERGEN_OPTIONS.map((option) => {
@@ -178,9 +214,25 @@ export function EvalSessionPage() {
               )}
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-muted-foreground">You can continue and refine preferences in chat later.</p>
-                <Button type="submit" size="lg" variant="gradient" disabled={form.formState.isSubmitting} className="sm:min-w-[180px]">
-                  {form.formState.isSubmitting ? <><Loader2 className="size-4 animate-spin" /> Saving...</> : "Continue to chat"}
+                <p className="text-xs text-muted-foreground">
+                  Normal customers should use{" "}
+                  <Link to={ROUTES.register} className="font-medium text-primary hover:underline underline-offset-4">
+                    Create account
+                  </Link>{" "}
+                  or{" "}
+                  <Link to={ROUTES.login} className="font-medium text-primary hover:underline underline-offset-4">
+                    Sign in
+                  </Link>
+                  .
+                </p>
+                <Button
+                  type="submit"
+                  size="lg"
+                  variant="gradient"
+                  disabled={form.formState.isSubmitting || isBlockedByCustomerSession}
+                  className="sm:min-w-[220px]"
+                >
+                  {form.formState.isSubmitting ? <><Loader2 className="size-4 animate-spin" /> Starting session...</> : "Start evaluator session"}
                 </Button>
               </div>
             </form>

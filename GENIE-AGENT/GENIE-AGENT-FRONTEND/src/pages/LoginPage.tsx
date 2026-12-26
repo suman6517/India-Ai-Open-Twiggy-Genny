@@ -116,6 +116,12 @@ export function LoginPage() {
                 Create an account
               </Link>
             </p>
+            <p className="mt-3 text-center text-xs text-muted-foreground">
+              Competition evaluator?{" "}
+              <Link to={ROUTES.eval} className="font-medium text-primary/90 hover:underline underline-offset-4">
+                Use evaluator session
+              </Link>
+            </p>
           </CardContent>
         </Card>
       </div>

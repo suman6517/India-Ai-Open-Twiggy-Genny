@@ -1,19 +1,24 @@
-import { LogOut, MessageSquarePlus, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { LogOut, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { APP_NAME, APP_TAGLINE } from "@/lib/constants";
 import type { User } from "@/lib/types/auth";
-
-type ConversationItem = { id: string; title: string; active?: boolean };
+import type { ConversationSummary } from "@/lib/types/chat";
 
 type SidebarProps = {
   collapsed: boolean;
   onToggle: () => void;
   onNewChat: () => void;
   user?: User | null;
-  conversations?: ConversationItem[];
+  conversations?: ConversationSummary[];
+  activeConversationId?: string | null;
+  onSelectConversation?: (id: string) => void;
+  onDeleteConversation?: (id: string) => void;
+  deletingConversationId?: string | null;
+  isLoadingConversations?: boolean;
   onLogout?: () => void;
 };
 
@@ -25,14 +30,24 @@ function initials(user?: User | null): string {
   return (first + second).toUpperCase();
 }
 
+function conversationLabel(c: ConversationSummary): string {
+  return c.title?.trim() || c.last_message_preview?.trim() || "New conversation";
+}
+
 export function Sidebar({
   collapsed,
   onToggle,
   onNewChat,
   user,
   conversations = [],
+  activeConversationId,
+  onSelectConversation,
+  onDeleteConversation,
+  deletingConversationId,
+  isLoadingConversations,
   onLogout,
 }: SidebarProps) {
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const displayName = user?.displayName || (user?.email ? user.email.split("@")[0] : "Guest");
   const displaySub = user?.email || "Sign in to save chats";
 
@@ -89,7 +104,12 @@ export function Sidebar({
             Recent conversations
           </p>
         )}
-        {conversations.length === 0 ? (
+
+        {isLoadingConversations && !collapsed && (
+          <p className="px-2 py-2 text-xs text-muted-foreground">Loading conversations...</p>
+        )}
+
+        {!isLoadingConversations && conversations.length === 0 ? (
           !collapsed && (
             <p className="px-2 py-2 text-xs leading-relaxed text-muted-foreground/80">
               {user ? "No conversations yet. Start a new chat to begin." : "Conversation history will appear here after you sign in."}
@@ -97,29 +117,83 @@ export function Sidebar({
           )
         ) : (
           <div className="space-y-1">
-            {conversations.map((conversation) => (
-              <button
-                key={conversation.id}
-                type="button"
-                className={cn(
-                  "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors",
-                  conversation.active
-                    ? "bg-white/85 text-foreground shadow-[0_1px_2px_rgba(31,24,51,0.05)] ring-1 ring-[#DDD2F3]"
-                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
-                  collapsed && "justify-center px-0",
-                )}
-                title={conversation.title}
-                aria-label={conversation.title}
-              >
-                <span
-                  className={cn(
-                    "mt-0.5 size-1.5 shrink-0 rounded-full",
-                    conversation.active ? "bg-primary" : "bg-border",
+            {conversations.map((conversation) => {
+              const active = conversation.conversation_id === activeConversationId;
+              const isPendingDelete = pendingDeleteId === conversation.conversation_id;
+              const isDeleting = deletingConversationId === conversation.conversation_id;
+              const label = conversationLabel(conversation);
+              return (
+                <div key={conversation.conversation_id} className="group relative">
+                  <button
+                    type="button"
+                    onClick={() => onSelectConversation?.(conversation.conversation_id)}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 pr-9 text-left text-sm transition-colors",
+                      active
+                        ? "bg-white/85 text-foreground shadow-[0_1px_2px_rgba(31,24,51,0.05)] ring-1 ring-[#DDD2F3]"
+                        : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+                      collapsed && "justify-center px-0 pr-0",
+                    )}
+                    title={label}
+                    aria-label={label}
+                  >
+                    <span className={cn("mt-0.5 size-1.5 shrink-0 rounded-full", active ? "bg-primary" : "bg-border")} />
+                    {!collapsed && (
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{label}</span>
+                        {conversation.last_message_preview && conversation.title && (
+                          <span className="block truncate text-[11px] text-muted-foreground/80">
+                            {conversation.last_message_preview}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </button>
+
+                  {!collapsed && onDeleteConversation && (
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2">
+                      {isPendingDelete ? (
+                        <div className="flex items-center gap-1 rounded-lg bg-white/95 p-1 shadow-sm ring-1 ring-border">
+                          <button
+                            type="button"
+                            className="rounded px-1.5 py-0.5 text-[10px] font-medium text-[#B83D48] hover:bg-[#FFF1F2]"
+                            onClick={() => {
+                              onDeleteConversation(conversation.conversation_id);
+                              setPendingDeleteId(null);
+                            }}
+                            disabled={isDeleting}
+                            aria-label={`Confirm delete ${label}`}
+                          >
+                            {isDeleting ? "..." : "Delete"}
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-secondary"
+                            onClick={() => setPendingDeleteId(null)}
+                            aria-label="Cancel delete"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="rounded-md p-1.5 text-muted-foreground/0 opacity-0 transition-all hover:bg-[#FFF1F2] hover:text-[#B83D48] group-hover:text-muted-foreground/70 group-hover:opacity-100 focus-visible:opacity-100"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDeleteId(conversation.conversation_id);
+                          }}
+                          aria-label={`Delete ${label}`}
+                          title="Delete conversation"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
                   )}
-                />
-                {!collapsed && <span className="truncate">{conversation.title}</span>}
-              </button>
-            ))}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -136,14 +210,7 @@ export function Sidebar({
                 <p className="truncate text-xs text-muted-foreground">{displaySub}</p>
               </div>
               {user && onLogout && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={onLogout}
-                  aria-label="Log out"
-                  title="Log out"
-                  className="text-muted-foreground hover:text-foreground"
-                >
+                <Button variant="ghost" size="icon-sm" onClick={onLogout} aria-label="Log out" title="Log out" className="text-muted-foreground hover:text-foreground">
                   <LogOut className="size-4" />
                 </Button>
               )}

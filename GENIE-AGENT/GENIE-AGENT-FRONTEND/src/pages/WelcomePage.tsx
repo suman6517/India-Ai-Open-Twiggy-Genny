@@ -83,6 +83,12 @@ export function WelcomePage() {
           <p className="mt-5 text-sm text-muted-foreground">
             No fake promises — just a smarter way to find food you’ll love.
           </p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Competition evaluator?{" "}
+            <Link to={ROUTES.eval} className="font-medium text-primary hover:underline underline-offset-4">
+              Start an evaluator session
+            </Link>
+          </p>
         </motion.div>
 
         <motion.div

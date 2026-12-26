@@ -155,3 +155,24 @@
       linear-gradient(180deg, #FAF8FF 0%, #F7F3FF 100%);
   }
 }
+
+/* Minimal markdown styles for chat responses (no typography plugin) */
+.chat-markdown p { margin: 0.5rem 0; }
+.chat-markdown p:first-child { margin-top: 0; }
+.chat-markdown p:last-child { margin-bottom: 0; }
+.chat-markdown ul, .chat-markdown ol { margin: 0.5rem 0; padding-left: 1.25rem; }
+.chat-markdown ul { list-style: disc; }
+.chat-markdown ol { list-style: decimal; }
+.chat-markdown li { margin: 0.2rem 0; }
+.chat-markdown a { color: #7C3AED; text-decoration: underline; text-underline-offset: 2px; }
+.chat-markdown code { background: #F3F0FA; padding: 0.1rem 0.3rem; border-radius: 0.25rem; font-size: 0.9em; }
+.chat-markdown pre { background: #F6F3FC; border: 1px solid #E7E1F2; padding: 0.75rem; border-radius: 0.75rem; overflow-x: auto; margin: 0.5rem 0; }
+.chat-markdown pre code { background: transparent; padding: 0; }
+.chat-markdown h1, .chat-markdown h2, .chat-markdown h3 { font-family: var(--font-display); color: var(--foreground); margin: 0.75rem 0 0.35rem; line-height: 1.25; }
+.chat-markdown h1 { font-size: 1.1rem; }
+.chat-markdown h2 { font-size: 1rem; }
+.chat-markdown h3 { font-size: 0.95rem; }
+.chat-markdown blockquote { border-left: 3px solid #DDD2F3; padding-left: 0.75rem; color: #6E6582; margin: 0.5rem 0; }
+.chat-markdown table { width: 100%; border-collapse: collapse; margin: 0.5rem 0; font-size: 0.9em; }
+.chat-markdown th, .chat-markdown td { border: 1px solid #E7E1F2; padding: 0.35rem 0.5rem; text-align: left; }
+.chat-markdown th { background: #F8F5FD; }

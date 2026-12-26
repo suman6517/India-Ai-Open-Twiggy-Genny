@@ -1,0 +1,243 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatPage } from "@/pages/ChatPage";
+import { useAuthStore } from "@/stores/auth-store";
+import { ApiError } from "@/lib/api/client";
+
+const chatApiMocks = vi.hoisted(() => ({
+  sendChatMessage: vi.fn(),
+  listConversations: vi.fn(),
+  getConversation: vi.fn(),
+  deleteConversation: vi.fn(),
+}));
+
+const authApiMocks = vi.hoisted(() => ({
+  getSession: vi.fn(),
+}));
+
+vi.mock("@/lib/api/chat", () => ({
+  sendChatMessage: chatApiMocks.sendChatMessage,
+  listConversations: chatApiMocks.listConversations,
+  getConversation: chatApiMocks.getConversation,
+  deleteConversation: chatApiMocks.deleteConversation,
+}));
+
+vi.mock("@/lib/api/auth", () => ({
+  getSession: authApiMocks.getSession,
+  logout: vi.fn(),
+  login: vi.fn(),
+  register: vi.fn(),
+  createEvalSession: vi.fn(),
+}));
+
+function renderChat() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/chat"]}>
+        <Routes>
+          <Route path="/chat" element={<ChatPage />} />
+          <Route path="/login" element={<div>LOGIN_PAGE</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const session = {
+  token: "test-session-token",
+  user: { email: "maya@example.com", displayName: "Maya" },
+  sessionType: "customer" as const,
+  expiresIn: 3600,
+};
+
+describe("Chat and conversations", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAuthStore.setState({ session, hasHydrated: true });
+    authApiMocks.getSession.mockResolvedValue({ authenticated: true, session_id: "s1", user_id: "u1", session_type: "customer" });
+    chatApiMocks.listConversations.mockResolvedValue([]);
+    chatApiMocks.getConversation.mockResolvedValue({ conversation: null, messages: [] });
+  });
+
+  it("sends first chat message with bearer token and shows assistant response", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage.mockResolvedValue({
+      conversation_id: "conv-1",
+      response: "Here are vegetarian restaurants in Bengaluru.",
+      status: "ok",
+    });
+    // after send, conversations refresh
+    chatApiMocks.listConversations
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { conversation_id: "conv-1", title: "Veg restaurants", last_message_preview: "Here are vegetarian..." },
+      ]);
+
+    renderChat();
+
+    const input = screen.getByLabelText(/message genie/i);
+    await user.type(input, "Find vegetarian restaurants in Bengaluru");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("Here are vegetarian restaurants in Bengaluru.");
+
+    expect(chatApiMocks.sendChatMessage).toHaveBeenCalledWith(
+      "test-session-token",
+      { message: "Find vegetarian restaurants in Bengaluru", conversation_id: null },
+    );
+    expect(screen.getAllByText("Find vegetarian restaurants in Bengaluru").length).toBeGreaterThan(0);
+  });
+
+  it("continues an existing conversation using same conversation_id", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.listConversations.mockResolvedValue([
+      { conversation_id: "conv-1", title: "Veg restaurants", last_message_preview: "Hi" },
+    ]);
+    chatApiMocks.getConversation.mockResolvedValue({
+      conversation: { conversation_id: "conv-1", title: "Veg restaurants" },
+      messages: [
+        { role: "user", content: "Hi", created_at: "2026-01-01T00:00:00Z" },
+        { role: "assistant", content: "Hello!", created_at: "2026-01-01T00:00:01Z" },
+      ],
+    });
+    chatApiMocks.sendChatMessage.mockResolvedValue({
+      conversation_id: "conv-1",
+      response: "More options coming up.",
+      status: "ok",
+    });
+
+    renderChat();
+
+    // open existing conversation
+    const convButtons = await screen.findAllByRole("button", { name: "Veg restaurants" });
+    await user.click(convButtons[0]);
+    await screen.findByText("Hello!");
+
+    await user.type(screen.getByLabelText(/message genie/i), "Show more");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("More options coming up.");
+    expect(chatApiMocks.sendChatMessage).toHaveBeenCalledWith(
+      "test-session-token",
+      { message: "Show more", conversation_id: "conv-1" },
+    );
+  });
+
+  it("loads conversation history in sidebar", async () => {
+    chatApiMocks.listConversations.mockResolvedValue([
+      { conversation_id: "conv-1", title: "Paneer options", last_message_preview: "Try..." },
+      { conversation_id: "conv-2", title: "Biryani", last_message_preview: "Spicy..." },
+    ]);
+
+    renderChat();
+
+    expect((await screen.findAllByText("Paneer options")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Biryani").length).toBeGreaterThan(0);
+  });
+
+  it("deletes a conversation with confirmation", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.listConversations.mockResolvedValue([
+      { conversation_id: "conv-1", title: "Paneer options", last_message_preview: "Try..." },
+    ]);
+    chatApiMocks.deleteConversation.mockResolvedValue({ success: true, conversation_id: "conv-1" });
+
+    renderChat();
+    await screen.findAllByText("Paneer options");
+
+    await user.click(screen.getAllByRole("button", { name: /delete paneer options/i })[0]);
+    await user.click(screen.getAllByRole("button", { name: /confirm delete paneer options/i })[0]);
+
+    await waitFor(() => {
+      expect(chatApiMocks.deleteConversation).toHaveBeenCalledWith("test-session-token", "conv-1");
+    });
+  });
+
+  it("handles 401 by clearing session and redirecting to login", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage.mockRejectedValue(new ApiError(401, "unauthorized", "Invalid or expired session"));
+
+    renderChat();
+
+    await user.type(screen.getByLabelText(/message genie/i), "Hello");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("LOGIN_PAGE");
+    expect(useAuthStore.getState().session).toBeNull();
+  });
+
+  it("shows error and retry for backend unavailable", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage.mockRejectedValue(new ApiError(500, "http_error", "Internal server error"));
+
+    renderChat();
+
+    await user.type(screen.getByLabelText(/message genie/i), "Hello");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("Internal server error");
+    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    expect(useAuthStore.getState().session?.token).toBe("test-session-token");
+  });
+
+  it("creates a new chat (resets active conversation)", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.listConversations.mockResolvedValue([
+      { conversation_id: "conv-1", title: "Old chat", last_message_preview: "Hi" },
+    ]);
+    chatApiMocks.getConversation.mockResolvedValue({
+      conversation: { conversation_id: "conv-1", title: "Old chat" },
+      messages: [{ role: "user", content: "Hi", created_at: "2026-01-01T00:00:00Z" }],
+    });
+    chatApiMocks.sendChatMessage.mockResolvedValue({
+      conversation_id: "conv-2",
+      response: "Fresh start",
+      status: "ok",
+    });
+
+    renderChat();
+    const oldChatButtons = await screen.findAllByRole("button", { name: "Old chat" });
+    await user.click(oldChatButtons[0]);
+    expect((await screen.findAllByText("Hi")).length).toBeGreaterThan(0);
+
+    await user.click(screen.getAllByRole("button", { name: /new chat/i })[0]);
+    await user.type(screen.getByLabelText(/message genie/i), "Start over");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("Fresh start");
+    expect(chatApiMocks.sendChatMessage).toHaveBeenLastCalledWith(
+      "test-session-token",
+      { message: "Start over", conversation_id: null },
+    );
+  });
+
+  it("keeps evaluator and customer session types separate (evaluator token used as-is)", async () => {
+    const user = userEvent.setup();
+    useAuthStore.setState({
+      session: { token: "eval-session-token", user: null, sessionType: "evaluation", expiresIn: 1800 },
+      hasHydrated: true,
+    });
+    chatApiMocks.sendChatMessage.mockResolvedValue({
+      conversation_id: "conv-e1",
+      response: "Evaluator response",
+      status: "ok",
+    });
+
+    renderChat();
+    await user.type(screen.getByLabelText(/message genie/i), "Test");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("Evaluator response");
+    expect(chatApiMocks.sendChatMessage).toHaveBeenCalledWith(
+      "eval-session-token",
+      { message: "Test", conversation_id: null },
+    );
+    expect(useAuthStore.getState().session?.sessionType).toBe("evaluation");
+  });
+});
