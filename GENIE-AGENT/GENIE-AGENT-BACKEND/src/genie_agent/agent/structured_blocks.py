@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 
 from genie_agent.schemas.structured_content import (
+    Address,
     Cart,
     ChatStructuredBlock,
     CheckoutPreview,
@@ -30,6 +31,11 @@ _ALLOWED_TOOLS = {
     "get_order_details",
     "track_order",
     "cancel_order",
+    "list_addresses",
+    "create_address",
+    "update_address",
+    "set_default_address",
+    "delete_address",
 }
 
 _MUTATION_TOOLS = {
@@ -42,6 +48,7 @@ _MUTATION_TOOLS = {
     "create_address",
     "update_address",
     "set_default_address",
+    "delete_address",
 }
 
 
@@ -101,6 +108,10 @@ def _blocks_for_tool(name: str, sc: dict[str, Any]) -> list[dict[str, Any]]:
         return _order_summary_blocks(sc)
     if name == "track_order":
         return _tracking_blocks(sc)
+    if name == "list_addresses":
+        return _addresses_blocks(sc)
+    if name in {"create_address", "update_address", "set_default_address", "delete_address"}:
+        return _address_mutation_blocks(name, sc)
     return []
 
 
@@ -223,6 +234,61 @@ def _tracking_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"type": "order_tracking", "tracking": tr}]
 
 
+def _addresses_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
+    items = sc.get("addresses")
+    if not isinstance(items, list):
+        data = _data(sc)
+        items = data.get("addresses") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    addresses: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            addresses.append(
+                Address.model_validate(item).model_dump(mode="json", exclude_none=True)
+            )
+        except ValidationError:
+            continue
+    if not addresses:
+        return []
+    return [{"type": "addresses", "addresses": addresses}]
+
+
+def _address_mutation_blocks(name: str, sc: dict[str, Any]) -> list[dict[str, Any]]:
+    # delete returns {addressId, deleted,...} with no full address.
+    if name == "delete_address":
+        addr_id = sc.get("addressId")
+        if not isinstance(addr_id, str) or not addr_id:
+            data = _data(sc)
+            addr_id = data.get("addressId") if isinstance(data, dict) else None
+        if not isinstance(addr_id, str) or not addr_id:
+            return []
+        block: dict[str, Any] = {
+            "type": "address_details",
+            "address": {"id": addr_id},
+            "deleted": True,
+        }
+        try:
+            validated = _BLOCK_ADAPTER.validate_python(block)
+            return [validated.model_dump(mode="json", exclude_none=True)]
+        except ValidationError:
+            return []
+    # create/update/set_default return {address:{...}, ...}
+    addr = sc.get("address")
+    if not isinstance(addr, dict):
+        data = _data(sc)
+        addr = data.get("address") if isinstance(data, dict) else None
+    if not isinstance(addr, dict):
+        return []
+    try:
+        a = Address.model_validate(addr).model_dump(mode="json", exclude_none=True)
+    except ValidationError:
+        return []
+    return [{"type": "address_details", "address": a}]
+
+
 def _block_key(block: dict[str, Any]) -> str:
     btype = str(block.get("type") or "")
     if btype == "restaurants":
@@ -247,4 +313,10 @@ def _block_key(block: dict[str, Any]) -> str:
     if btype == "order_tracking":
         t = block.get("tracking") or {}
         return f"order_tracking:{t.get('orderId')}"
+    if btype == "addresses":
+        ids = [str(a.get("id")) for a in block.get("addresses", []) if isinstance(a, dict)]
+        return "addresses:" + ",".join(ids[:20])
+    if btype == "address_details":
+        a = block.get("address") or {}
+        return f"address_details:{a.get('id')}"
     return btype

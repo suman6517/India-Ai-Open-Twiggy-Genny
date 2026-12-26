@@ -100,6 +100,7 @@ class CheckoutPreview(BaseModel):
 
     cartId: str | None = None
     addressId: str | None = None
+    address: Address | None = None
     restaurantGroups: list[CheckoutPreviewGroup]
     itemTotal: float | str | None = None
     deliveryFee: float | str | None = None
@@ -139,6 +140,20 @@ class OrderTracking(BaseModel):
     status: str
     restaurantName: str | None = None
     statusHistory: list[OrderStatusHistoryEntry] | None = None
+
+
+class Address(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    label: str | None = None
+    line1: str | None = None
+    line2: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postalCode: str | None = None
+    contactPhone: str | None = None
+    isDefault: bool | None = None
 
 
 class RestaurantsBlock(BaseModel):
@@ -191,6 +206,21 @@ class OrderTrackingBlock(BaseModel):
     tracking: OrderTracking
 
 
+class AddressesBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["addresses"] = "addresses"
+    addresses: list[Address]
+
+
+class AddressDetailsBlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["address_details"] = "address_details"
+    address: Address
+    deleted: bool | None = None
+
+
 ChatStructuredBlock = Annotated[
     RestaurantsBlock
     | RestaurantDetailsBlock
@@ -198,6 +228,8 @@ ChatStructuredBlock = Annotated[
     | CartBlock
     | CheckoutPreviewBlock
     | OrderSummaryBlock
-    | OrderTrackingBlock,
+    | OrderTrackingBlock
+    | AddressesBlock
+    | AddressDetailsBlock,
     Field(discriminator="type"),
 ]
