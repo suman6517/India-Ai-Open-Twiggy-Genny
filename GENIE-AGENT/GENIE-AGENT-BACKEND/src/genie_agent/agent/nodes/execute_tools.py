@@ -357,6 +357,48 @@ async def run(
                 }
             )
 
+            if name == "search_restaurants" and isinstance(result.structured_content, dict):
+                sc = result.structured_content
+                items = sc.get("restaurants")
+                if not isinstance(items, list):
+                    data = sc.get("data")
+                    if isinstance(data, dict):
+                        items = data.get("restaurants") or data.get("items") or data.get("content")
+                    elif isinstance(data, list):
+                        items = data
+                if isinstance(items, list):
+                    candidates: list[dict[str, str]] = []
+                    for it in items:
+                        if not isinstance(it, dict):
+                            continue
+                        rid = it.get("id") or it.get("restaurantId") or it.get("restaurant_id")
+                        rname = it.get("name") or it.get("restaurantName")
+                        if rid and rname:
+                            candidates.append({"id": str(rid), "name": str(rname)})
+                    if candidates:
+                        slots["restaurant_candidates"] = candidates
+                        # If tool args included a name and exactly one match, select it.
+                        qname = str(args.get("name") or "").strip().lower()
+                        if qname:
+                            matches = [c for c in candidates if c["name"].strip().lower() == qname]
+                            if len(matches) == 1:
+                                slots["selected_restaurant_id"] = matches[0]["id"]
+                                slots["selected_restaurant_name"] = matches[0]["name"]
+                        if len(candidates) == 1:
+                            slots["selected_restaurant_id"] = candidates[0]["id"]
+                            slots["selected_restaurant_name"] = candidates[0]["name"]
+
+            if name == "get_restaurant_details" and isinstance(result.structured_content, dict):
+                sc = result.structured_content
+                data = sc.get("data") if isinstance(sc.get("data"), dict) else sc
+                if isinstance(data, dict):
+                    rid = data.get("id") or data.get("restaurantId")
+                    rname = data.get("name") or data.get("restaurantName")
+                    if rid:
+                        slots["selected_restaurant_id"] = str(rid)
+                    if rname:
+                        slots["selected_restaurant_name"] = str(rname)
+
             if name == "get_allergy_profile" and isinstance(result.structured_content, dict):
                 data = (
                     result.structured_content.get("data")

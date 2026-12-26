@@ -51,6 +51,7 @@ public class SecurityConfig {
                             .requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
                     if (evalEnabled) {
                         authorize.requestMatchers(HttpMethod.POST, "/api/eval/token").permitAll();
+                        authorize.requestMatchers(HttpMethod.POST, "/api/eval/session").permitAll();
                     }
                     authorize.anyRequest().authenticated();
                 })

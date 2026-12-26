@@ -1,38 +1,54 @@
-"""Conversation schemas."""
+"""Conversation/chat API schemas."""
 
-from datetime import datetime
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class ConversationMessage(BaseModel):
-    """A single conversation message."""
-
+class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    role: str = Field(min_length=1)
-    content: str
-    created_at: datetime | None = None
+    message: str = Field(min_length=1, max_length=4000)
+    conversation_id: UUID | None = None
+
+
+class ChatResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: UUID | str
+    response: str
+    status: str = "ok"
 
 
 class ConversationSummary(BaseModel):
-    """Conversation metadata summary."""
+    model_config = ConfigDict(extra="allow")
 
+    conversation_id: UUID | str
+    title: str | None = None
+    status: str = "active"
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    last_message_preview: str | None = None
+
+
+class ConversationMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    conversation_id: str
-    title: str | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
+    role: str
+    content: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class ConversationDetail(BaseModel):
-    """Conversation detail with messages."""
+    model_config = ConfigDict(extra="allow")
 
-    model_config = ConfigDict(extra="forbid")
-
-    conversation_id: str
-    title: str | None = None
+    conversation_id: UUID | str | None = None
+    conversation: ConversationSummary | None = None
     messages: list[ConversationMessage] = Field(default_factory=list)
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
+
+    def model_post_init(self, __context: object) -> None:
+        if self.conversation_id is None and self.conversation is not None:
+            self.conversation_id = self.conversation.conversation_id

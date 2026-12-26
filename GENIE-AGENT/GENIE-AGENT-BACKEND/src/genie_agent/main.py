@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,19 +12,64 @@ from genie_agent.api.routes.auth import router as auth_router
 from genie_agent.api.routes.chat import router as chat_router
 from genie_agent.api.routes.health import router as health_router
 from genie_agent.config.settings import Settings, get_settings
+from genie_agent.db.postgres import close_database_resources, create_database_resources
+from genie_agent.services.auth_service import AuthService
+from genie_agent.services.session_crypto import SessionCrypto
+from genie_agent.services.session_store import AuthSessionStore
+from genie_agent.services.spring_auth_client import SpringAuthClient
 from genie_agent.utils.logging import configure_logging
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Application lifespan scaffold."""
-    settings = get_settings()
-    import logging
-
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Application lifespan: settings/resources init and cleanup."""
+    settings: Settings = app.state.settings
     logger = logging.getLogger(__name__)
     logger.info("application_startup app_name=%s env=%s", settings.app_name, settings.app_env)
-    yield
-    logger.info("application_shutdown app_name=%s", settings.app_name)
+
+    app.state.spring_auth_client = SpringAuthClient(
+        base_url=settings.spring_boot_base_url, timeout_seconds=10
+    )
+    app.state.session_store = None
+    app.state.auth_service = None
+    if settings.auth_session_encryption_key:
+        crypto = SessionCrypto(settings.auth_session_encryption_key)
+        store = AuthSessionStore(crypto=crypto, ttl_seconds=settings.auth_session_ttl_seconds)
+        app.state.session_store = store
+        app.state.auth_service = AuthService(
+            spring_client=app.state.spring_auth_client, session_store=store
+        )
+
+    app.state.db_resources = None
+    app.state.db_pool = None
+    app.state.checkpointer = None
+    if settings.db_init_on_startup:
+        db = await create_database_resources(settings)
+        app.state.db_resources = db
+        app.state.db_pool = db.pool
+        app.state.checkpointer = db.checkpointer
+        if settings.auth_session_encryption_key:
+            from genie_agent.db.repositories.auth_sessions import AuthSessionRepository
+            from genie_agent.services.db_session_store import DBSessionStore
+
+            crypto = SessionCrypto(settings.auth_session_encryption_key)
+            db_store = DBSessionStore(
+                pool=db.pool,
+                schema=settings.db_schema,
+                crypto=crypto,
+                ttl_seconds=settings.auth_session_ttl_seconds,
+                repository=AuthSessionRepository(schema=settings.db_schema),
+            )
+            app.state.session_store = db_store
+            app.state.auth_service = AuthService(
+                spring_client=app.state.spring_auth_client, session_store=db_store
+            )
+
+    try:
+        yield
+    finally:
+        await close_database_resources(app.state.db_resources)
+        logger.info("application_shutdown app_name=%s", settings.app_name)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

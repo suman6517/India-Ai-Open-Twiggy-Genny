@@ -1,4 +1,5 @@
 import { ArrowRight, Salad, ShoppingBag, Sparkles } from "lucide-react";
+import { GenieMascot } from "@/components/brand/GenieMascot";
 import { Card, CardContent } from "@/components/ui/card";
 import { APP_NAME } from "@/lib/constants";
 
@@ -27,7 +28,10 @@ const suggestions = [
 export function ChatEmptyState({ onSuggestionSelect }: ChatEmptyStateProps) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-10 text-center sm:px-6">
-      <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#ECDDD6] bg-white/70 px-3 py-1 text-xs font-medium text-[#9A5A45] shadow-sm">
+      <div className="mb-2">
+        <GenieMascot size={180} className="mx-auto drop-shadow-sm" />
+      </div>
+      <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#E6D9FF] bg-white/70 px-3 py-1 text-xs font-medium text-[#7C3AED] shadow-sm">
         <span className="size-1.5 rounded-full bg-primary" />
         AI food concierge
       </div>
@@ -35,8 +39,7 @@ export function ChatEmptyState({ onSuggestionSelect }: ChatEmptyStateProps) {
         Good food, found with ease.
       </h1>
       <p className="mt-4 max-w-xl text-[15px] leading-7 text-muted-foreground sm:text-base">
-        {APP_NAME} helps you discover restaurants, explore dishes, and plan your next order through a
-        simple conversation.
+        Hi, I’m {APP_NAME}. Tell me what you’re craving, your budget, or any dietary needs — I’ll help you discover the right food.
       </p>
 
       <div className="mt-10 grid w-full gap-3 text-left sm:grid-cols-3">
@@ -45,7 +48,7 @@ export function ChatEmptyState({ onSuggestionSelect }: ChatEmptyStateProps) {
           return (
             <Card
               key={suggestion.title}
-              className="group cursor-pointer border-border/80 bg-white/70 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E6CFC6] hover:shadow-card"
+              className="group cursor-pointer border-border/80 bg-white/70 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D8C8F8] hover:shadow-card"
               onClick={() => onSuggestionSelect(suggestion.prompt)}
               role="button"
               tabIndex={0}
@@ -58,10 +61,10 @@ export function ChatEmptyState({ onSuggestionSelect }: ChatEmptyStateProps) {
             >
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex size-9 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                  <div className="flex size-9 items-center justify-center rounded-xl bg-[#F3ECFF] text-[#7C3AED]">
                     <Icon className="size-4" />
                   </div>
-                  <ArrowRight className="size-4 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  <ArrowRight className="size-4 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-[#7C3AED]" />
                 </div>
                 <p className="mt-4 text-sm font-medium text-foreground">{suggestion.title}</p>
                 <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{suggestion.prompt}</p>

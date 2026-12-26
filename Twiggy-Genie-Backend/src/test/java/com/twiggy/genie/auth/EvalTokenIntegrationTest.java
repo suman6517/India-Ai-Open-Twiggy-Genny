@@ -184,6 +184,192 @@ class EvalTokenIntegrationTest {
     }
 
     @Test
+    @DisplayName("POST /api/eval/session issues refreshable tokens and persists evaluation profile")
+    void issueEvalSession_success() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/eval/session")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validRequest())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isString())
+                .andExpect(jsonPath("$.refreshToken").isString())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.expiresIn").value(900))
+                .andExpect(jsonPath("$.token").doesNotExist())
+                .andExpect(jsonPath("$.data").doesNotExist())
+                .andReturn();
+
+        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(body.size()).isEqualTo(4);
+        assertThat(body.has("accessToken")).isTrue();
+        assertThat(body.has("refreshToken")).isTrue();
+        assertThat(body.has("tokenType")).isTrue();
+        assertThat(body.has("expiresIn")).isTrue();
+
+        String accessToken = body.get("accessToken").asString();
+        String refreshToken = body.get("refreshToken").asString();
+        assertThat(accessToken).isNotBlank();
+        assertThat(refreshToken).isNotBlank();
+
+        // Access token works on protected MCP-compatible Bearer-authenticated API
+        MvcResult me = mockMvc.perform(get("/api/v1/users/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").isString())
+                .andReturn();
+
+        UUID userId = UUID.fromString(objectMapper.readTree(me.getResponse().getContentAsString())
+                .get("data").get("id").asString());
+        var user = appUserRepository.findById(userId).orElseThrow();
+        assertThat(user.getEmail()).startsWith("eval-").endsWith("@eval.twiggy.local");
+        assertThat(user.getStatus().name()).isEqualTo("ACTIVE");
+
+        List<String> roles = jdbcTemplate.queryForList(
+                "select role from user_roles where user_id = ?",
+                String.class, userId);
+        assertThat(roles).containsExactly("ROLE_CUSTOMER");
+
+        List<String> allergens = jdbcTemplate.queryForList(
+                "select allergen from user_allergens where user_id = ? order by allergen",
+                String.class, userId);
+        assertThat(allergens.stream().map(String::toUpperCase).toList())
+                .containsExactlyInAnyOrder("PEANUT", "DAIRY");
+
+        var profile = userProfileRepository.findById(userId).orElseThrow();
+        assertThat(profile.getDietType()).isEqualTo(DietType.VEG);
+        assertThat(profile.getCity()).isEqualTo("Bengaluru");
+        assertThat(profile.getBudgetLimit()).isEqualByComparingTo(new BigDecimal("500"));
+        assertThat(profile.getConfirmationThreshold()).isEqualByComparingTo(new BigDecimal("2000.00"));
+
+        // Refresh token family exists for this eval user
+        Long familyCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM refresh_token_families WHERE user_id = ?",
+                Long.class, userId);
+        Long tokenCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM refresh_tokens WHERE user_id = ?",
+                Long.class, userId);
+        assertThat(familyCount).isEqualTo(1);
+        assertThat(tokenCount).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Eval session refresh rotates tokens and issues usable access token")
+    void evalSession_refreshSuccess() throws Exception {
+        JsonNode session = issueSession(validRequest());
+        String oldRefresh = session.get("refreshToken").asString();
+
+        MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", oldRefresh))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.accessToken").isString())
+                .andExpect(jsonPath("$.data.refreshToken").isString())
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.data.expiresIn").value(900))
+                .andReturn();
+
+        JsonNode refreshed = objectMapper.readTree(refreshResult.getResponse().getContentAsString()).get("data");
+        String newAccess = refreshed.get("accessToken").asString();
+        String newRefresh = refreshed.get("refreshToken").asString();
+        assertThat(newRefresh).isNotEqualTo(oldRefresh);
+        assertThat(newAccess).isNotBlank();
+
+        mockMvc.perform(get("/api/v1/users/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + newAccess))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.email").isString());
+    }
+
+    @Test
+    @DisplayName("Eval session refresh token rotation revokes old token on reuse")
+    void evalSession_reuseRevokesFamily() throws Exception {
+        JsonNode session = issueSession(validRequest());
+        String firstRefresh = session.get("refreshToken").asString();
+
+        // rotate once
+        MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", firstRefresh))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String secondRefresh = objectMapper.readTree(refreshResult.getResponse().getContentAsString())
+                .get("data").get("refreshToken").asString();
+        assertThat(secondRefresh).isNotEqualTo(firstRefresh);
+
+        // reuse old token -> 401 and family revoked
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", firstRefresh))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid refresh token"));
+
+        // rotated token also blocked because family revoked
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", secondRefresh))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Expired eval session refresh token is rejected")
+    void evalSession_expiredRefreshRejected() throws Exception {
+        JsonNode session = issueSession(validRequest());
+        String refreshToken = session.get("refreshToken").asString();
+
+        // Expire the stored token. We don't know raw hash in DB; find by user from access token.
+        String accessToken = session.get("accessToken").asString();
+        UUID userId = userIdFromMe(accessToken);
+        jdbcTemplate.update("""
+                UPDATE refresh_tokens
+                SET issued_at = NOW() - INTERVAL '8 days',
+                    expires_at = NOW() - INTERVAL '1 hour'
+                WHERE user_id = ?
+                """, userId);
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid refresh token"));
+    }
+
+    @Test
+    @DisplayName("Eval session logout revokes refresh family")
+    void evalSession_logoutRevokesFamily() throws Exception {
+        JsonNode session = issueSession(validRequest());
+        String accessToken = session.get("accessToken").asString();
+        String refreshToken = session.get("refreshToken").asString();
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Existing /api/eval/token contract remains unchanged (no refresh token)")
+    void evalToken_contractUnchanged() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/eval/token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validRequest())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isString())
+                .andExpect(jsonPath("$.accessToken").doesNotExist())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andReturn();
+        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(body.size()).isEqualTo(1);
+        assertThat(body.has("token")).isTrue();
+    }
+
+    @Test
     @DisplayName("Existing customer register/login flow still works")
     void existingAuthRegression() throws Exception {
         Map<String, Object> registration = new LinkedHashMap<>();
@@ -226,6 +412,15 @@ class EvalTokenIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString()).get("token").asString();
+    }
+
+    private JsonNode issueSession(Map<String, Object> request) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/eval/session")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString());
     }
 
     private UUID userIdFromMe(String token) throws Exception {

@@ -2,6 +2,8 @@ package com.twiggy.genie.auth.service;
 
 import com.twiggy.genie.auth.dto.EvalTokenRequest;
 import com.twiggy.genie.auth.dto.EvalTokenResponse;
+import com.twiggy.genie.auth.dto.EvalSessionResponse;
+import com.twiggy.genie.auth.service.RefreshTokenService;
 import com.twiggy.genie.entity.AppUser;
 import com.twiggy.genie.entity.UserProfile;
 import com.twiggy.genie.enums.AccountStatus;
@@ -34,9 +36,33 @@ public class EvalTokenService {
     private final UserProfileRepository userProfileRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
 
     @Transactional
     public EvalTokenResponse issue(EvalTokenRequest request) {
+        AppUser user = createEvalUser(request);
+        JwtService.IssuedAccessToken accessToken = jwtService.issueAccessToken(user);
+        return new EvalTokenResponse(accessToken.token());
+    }
+
+    /**
+     * Creates a fresh evaluation user/profile and issues a refreshable token pair.
+     * Reuses the same JWT and refresh-token services as normal customer auth.
+     */
+    @Transactional
+    public EvalSessionResponse issueSession(EvalTokenRequest request) {
+        AppUser user = createEvalUser(request);
+        JwtService.IssuedAccessToken accessToken = jwtService.issueAccessToken(user);
+        RefreshTokenService.IssuedRefreshToken refreshToken =
+                refreshTokenService.issueForNewSession(user);
+        return new EvalSessionResponse(
+                accessToken.token(),
+                refreshToken.token(),
+                "Bearer",
+                accessToken.expiresInSeconds());
+    }
+
+    private AppUser createEvalUser(EvalTokenRequest request) {
         DietType dietType = parseDiet(request.diet());
         Instant now = Instant.now();
         UUID userId = UUID.randomUUID();
@@ -67,9 +93,7 @@ public class EvalTokenService {
                 DEFAULT_CONFIRMATION_THRESHOLD,
                 now,
                 now));
-
-        JwtService.IssuedAccessToken accessToken = jwtService.issueAccessToken(user);
-        return new EvalTokenResponse(accessToken.token());
+        return user;
     }
 
     private static DietType parseDiet(String value) {

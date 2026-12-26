@@ -46,7 +46,13 @@ class Settings(BaseSettings):
         default="postgresql://genie_agent:replace-me@127.0.0.1:5432/genie_agent_state",
         min_length=1,
     )
-    langgraph_checkpoint_schema: str = Field(default="public", min_length=1)
+    db_schema: str = Field(default="genie_agent", min_length=1)
+    db_pool_min_size: int = Field(default=1, ge=1)
+    db_pool_max_size: int = Field(default=10, ge=1)
+    db_pool_timeout_seconds: int = Field(default=10, gt=0)
+    db_init_on_startup: bool = Field(default=False)
+    # LangGraph PostgresSaver (installed) does not support custom table prefix; compat only.
+    langgraph_checkpoint_schema: str = Field(default="genie_agent", min_length=1)
     langgraph_checkpoint_table_prefix: str = Field(default="genie_agent", min_length=1)
 
     conversation_history_max_messages: int = Field(default=20, gt=0)

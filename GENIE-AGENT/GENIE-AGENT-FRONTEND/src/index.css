@@ -4,40 +4,41 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* Brand */
-  --background: #FBF8F5;
-  --foreground: #2A2522;
+  /* Brand - purple/violet premium palette */
+  --background: #FAF8FF;
+  --foreground: #1F1833;
   --card: #FFFFFF;
-  --card-foreground: #2A2522;
+  --card-foreground: #1F1833;
   --popover: #FFFFFF;
-  --popover-foreground: #2A2522;
-  --primary: #E86A43;
-  --primary-foreground: #FFF9F7;
-  --secondary: #F3EEEA;
-  --secondary-foreground: #3D3632;
-  --muted: #F3EEEA;
-  --muted-foreground: #726A65;
-  --accent: #FBEAE5;
-  --accent-foreground: #C85430;
-  --destructive: #D94848;
+  --popover-foreground: #1F1833;
+  --primary: #7C3AED;
+  --primary-foreground: #FBF8FF;
+  --secondary: #F3F0FA;
+  --secondary-foreground: #352B4A;
+  --muted: #F3F0FA;
+  --muted-foreground: #6E6582;
+  --accent: #F5EEFF;
+  --accent-foreground: #6D28D9;
+  --destructive: #E04F5A;
   --destructive-foreground: #FFF8F8;
-  --border: #E8E1DB;
-  --input: #E8E1DB;
-  --ring: #E86A43;
-  --sidebar: #F6F2EE;
-  --sidebar-foreground: #2A2522;
-  --sidebar-border: #E8E1DB;
-  --sidebar-accent: #EFE8E3;
-  --sidebar-accent-foreground: #2A2522;
-  --radius: 0.75rem;
+  --border: #E7E1F2;
+  --input: #E3DCEE;
+  --ring: #8B5CF6;
+  --sidebar: #F6F3FC;
+  --sidebar-foreground: #1F1833;
+  --sidebar-border: #E7E1F2;
+  --sidebar-accent: #EFE9F9;
+  --sidebar-accent-foreground: #1F1833;
+  --radius: 0.875rem;
 
   /* Typography */
   --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-display: "Fraunces", Georgia, "Times New Roman", serif;
 
   /* Shadows */
-  --shadow-soft: 0 1px 2px rgba(42, 37, 34, 0.04), 0 4px 12px rgba(42, 37, 34, 0.03);
-  --shadow-card: 0 1px 2px rgba(42, 37, 34, 0.04), 0 8px 24px rgba(42, 37, 34, 0.04);
+  --shadow-soft: 0 1px 2px rgba(31, 24, 51, 0.04), 0 8px 24px rgba(124, 58, 237, 0.06);
+  --shadow-card: 0 2px 4px rgba(31, 24, 51, 0.04), 0 16px 40px rgba(124, 58, 237, 0.08);
+  --shadow-glow: 0 8px 32px rgba(124, 58, 237, 0.18);
 }
 
 @theme inline {
@@ -68,7 +69,7 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 6px);
   --font-sans: var(--font-sans);
   --font-display: var(--font-display);
 }
@@ -97,8 +98,8 @@
   }
 
   ::selection {
-    background: #F4D6CC;
-    color: #2A2522;
+    background: #E6D9FF;
+    color: #1F1833;
   }
 
   :focus-visible {
@@ -118,5 +119,39 @@
 
   .shadow-card {
     box-shadow: var(--shadow-card);
+  }
+
+  .shadow-glow {
+    box-shadow: var(--shadow-glow);
+  }
+
+  .bg-genie-gradient {
+    background-image: linear-gradient(135deg, #7C3AED 0%, #A855F7 45%, #EC4899 100%);
+  }
+
+  .bg-genie-warm {
+    background-image: linear-gradient(135deg, #F97316 0%, #FB7185 50%, #EC4899 100%);
+  }
+
+  .text-gradient-genie {
+    background-image: linear-gradient(135deg, #6D28D9 0%, #A855F7 40%, #F97316 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .glass-panel {
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(231, 225, 242, 0.9);
+  }
+
+  .ambient-glow {
+    background:
+      radial-gradient(ellipse 60% 50% at 10% 10%, rgba(167, 139, 250, 0.28), transparent 60%),
+      radial-gradient(ellipse 40% 40% at 85% 20%, rgba(251, 146, 160, 0.20), transparent 55%),
+      radial-gradient(ellipse 50% 45% at 70% 85%, rgba(253, 186, 116, 0.18), transparent 55%),
+      linear-gradient(180deg, #FAF8FF 0%, #F7F3FF 100%);
   }
 }

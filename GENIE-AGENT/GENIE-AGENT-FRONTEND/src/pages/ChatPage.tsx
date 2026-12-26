@@ -56,8 +56,8 @@ export function ChatPage() {
                   <div
                     className={
                       message.role === "user"
-                        ? "max-w-[85%] rounded-2xl rounded-br-md bg-[#F0E6E1] px-4 py-3 text-[15px] leading-7 text-foreground"
-                        : "max-w-[90%] rounded-2xl border border-border/70 bg-white/80 px-4 py-3 text-[15px] leading-7 text-foreground shadow-soft"
+                        ? "max-w-[85%] rounded-2xl rounded-br-md bg-[#F1EBFA] px-4 py-3 text-[15px] leading-7 text-foreground"
+                        : "max-w-[90%] rounded-2xl border border-border/70 bg-white/80 backdrop-blur-sm px-4 py-3 text-[15px] leading-7 text-foreground shadow-soft"
                     }
                   >
                     {message.role === "assistant" && (

@@ -2,14 +2,13 @@ import { render, screen } from "@testing-library/react";
 import { App } from "@/app/App";
 
 describe("App", () => {
-  it("renders the Genie chat shell", () => {
+  it("renders the welcome landing page", () => {
     render(<App />);
 
     expect(
-      screen.getByRole("heading", { name: /good food, found with ease/i }),
+      screen.getByRole("heading", { name: /your ai food concierge/i }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /new chat/i }).length).toBeGreaterThan(0);
-    expect(screen.getByLabelText(/message genie/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /send message/i })).toBeDisabled();
+    expect(screen.getAllByRole("link", { name: /get started/i }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: /i already have an account/i })).toBeInTheDocument();
   });
 });

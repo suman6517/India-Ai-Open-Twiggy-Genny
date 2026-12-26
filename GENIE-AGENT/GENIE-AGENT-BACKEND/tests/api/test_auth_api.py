@@ -84,7 +84,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, FakeSpringAuthC
     fake = FakeSpringAuthClient()
     store = AuthSessionStore(SessionCrypto("test-key-1234567890"), ttl_seconds=3600)
     svc = AuthService(spring_client=fake, session_store=store)  # type: ignore[arg-type]
-    monkeypatch.setattr(dependencies, "get_auth_service", lambda: svc)
+    monkeypatch.setattr(dependencies, "get_auth_service", lambda request=None: svc)
     monkeypatch.setattr(dependencies, "get_session_store", lambda: store)
     app = create_app()
     return TestClient(app), fake, svc
@@ -147,7 +147,7 @@ def test_eval_session_prefers_new_endpoint(monkeypatch: pytest.MonkeyPatch) -> N
     fake.raise_eval_session_404 = False
     store = AuthSessionStore(SessionCrypto("test-key-1234567890"), ttl_seconds=3600)
     svc = AuthService(spring_client=fake, session_store=store)  # type: ignore[arg-type]
-    monkeypatch.setattr(dependencies, "get_auth_service", lambda: svc)
+    monkeypatch.setattr(dependencies, "get_auth_service", lambda request=None: svc)
     tc = TestClient(create_app())
     r = tc.post(
         "/api/eval/session",

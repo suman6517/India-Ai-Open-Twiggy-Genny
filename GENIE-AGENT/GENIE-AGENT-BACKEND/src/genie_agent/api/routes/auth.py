@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from genie_agent.api import dependencies
 from genie_agent.api.dependencies import get_current_session_id
@@ -24,8 +24,8 @@ from genie_agent.services.spring_auth_client import SpringAuthClientError
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def get_auth_service_dep() -> AuthService:
-    return dependencies.get_auth_service()
+def get_auth_service_dep(request: Request) -> AuthService:
+    return dependencies.get_auth_service(request)
 
 
 AuthSvc = Annotated[AuthService, Depends(get_auth_service_dep)]
@@ -66,7 +66,7 @@ async def logout(
 
 @router.get("/session", response_model=SessionInfoResponse)
 async def session_info(session_id: SessionID, svc: AuthSvc) -> SessionInfoResponse:
-    session = svc.get_session(session_id)
+    session = await svc.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
     return SessionInfoResponse(

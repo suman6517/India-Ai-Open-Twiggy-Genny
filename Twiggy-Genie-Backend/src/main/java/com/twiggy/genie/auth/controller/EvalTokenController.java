@@ -2,6 +2,7 @@ package com.twiggy.genie.auth.controller;
 
 import com.twiggy.genie.auth.dto.EvalTokenRequest;
 import com.twiggy.genie.auth.dto.EvalTokenResponse;
+import com.twiggy.genie.auth.dto.EvalSessionResponse;
 import com.twiggy.genie.auth.service.EvalTokenService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -23,5 +24,10 @@ public class EvalTokenController {
     @PostMapping("/token")
     public ResponseEntity<EvalTokenResponse> issue(@Valid @RequestBody EvalTokenRequest request) {
         return ResponseEntity.ok(evalTokenService.issue(request));
+    }
+
+    @PostMapping("/session")
+    public ResponseEntity<EvalSessionResponse> issueSession(@Valid @RequestBody EvalTokenRequest request) {
+        return ResponseEntity.ok(evalTokenService.issueSession(request));
     }
 }

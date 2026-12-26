@@ -47,6 +47,104 @@ def _is_explicit_denial(text: str) -> bool:
     return text.strip().lower() in {"no", "nope", "cancel", "stop", "don't place", "do not place"}
 
 
+def _resolve_restaurant_reference(user_message: str, slots: dict[str, Any]) -> dict[str, Any]:
+    """Resolve restaurant name/ordinal/pronoun using stored candidates. No ID invention."""
+    resolved = dict(slots)
+    candidates = [
+        c
+        for c in (slots.get("restaurant_candidates") or [])
+        if isinstance(c, dict) and c.get("id") and c.get("name")
+    ]
+    msg = (user_message or "").strip().lower()
+
+    # Ordinal reference
+    ordinals = {
+        "first": 0,
+        "1st": 0,
+        "second": 1,
+        "2nd": 1,
+        "third": 2,
+        "3rd": 2,
+        "fourth": 3,
+        "4th": 3,
+        "fifth": 4,
+        "5th": 4,
+    }
+    for word, idx in ordinals.items():
+        if (
+            word in msg
+            and ("restaurant" in msg or "one" in msg or "option" in msg or "menu" in msg)
+            and 0 <= idx < len(candidates)
+        ):
+            c = candidates[idx]
+            resolved["selected_restaurant_id"] = str(c["id"])
+            resolved["selected_restaurant_name"] = str(c["name"])
+            resolved["restaurant_id"] = str(c["id"])
+            resolved["restaurant_name"] = str(c["name"])
+            return resolved
+
+    # Explicit name match against candidates
+    name_hint = str(slots.get("restaurant_name") or "").strip().lower()
+    # also try to detect candidate name mentioned in message
+    mentioned = []
+    for c in candidates:
+        cname = str(c["name"]).strip().lower()
+        if cname and cname in msg:
+            mentioned.append(c)
+    if not mentioned and name_hint:
+        mentioned = [c for c in candidates if str(c["name"]).strip().lower() == name_hint]
+        if not mentioned:
+            mentioned = [
+                c
+                for c in candidates
+                if name_hint in str(c["name"]).strip().lower()
+                or str(c["name"]).strip().lower() in name_hint
+            ]
+    if len(mentioned) == 1:
+        c = mentioned[0]
+        resolved["selected_restaurant_id"] = str(c["id"])
+        resolved["selected_restaurant_name"] = str(c["name"])
+        resolved["restaurant_id"] = str(c["id"])
+        resolved["restaurant_name"] = str(c["name"])
+        resolved.pop("_restaurant_ambiguous", None)
+        return resolved
+    if len(mentioned) > 1:
+        resolved["_restaurant_ambiguous"] = [str(c["name"]) for c in mentioned[:5]]
+        return resolved
+
+    # Pronoun/reference to previously selected restaurant
+    pronoun_patterns = [
+        "its menu",
+        "it's menu",
+        "show me its",
+        "their menu",
+        "that restaurant",
+        "this restaurant",
+        "from there",
+        "from it",
+    ]
+    if any(p in msg for p in pronoun_patterns):
+        if resolved.get("selected_restaurant_id"):
+            resolved["restaurant_id"] = resolved["selected_restaurant_id"]
+            if resolved.get("selected_restaurant_name"):
+                resolved["restaurant_name"] = resolved["selected_restaurant_name"]
+            return resolved
+        if len(candidates) == 1:
+            c = candidates[0]
+            resolved["selected_restaurant_id"] = str(c["id"])
+            resolved["selected_restaurant_name"] = str(c["name"])
+            resolved["restaurant_id"] = str(c["id"])
+            resolved["restaurant_name"] = str(c["name"])
+            return resolved
+
+    # If slots already have selected restaurant and message refers to menu/order without naming another
+    if resolved.get("selected_restaurant_id") and not name_hint and not candidates:
+        resolved["restaurant_id"] = (
+            resolved.get("restaurant_id") or resolved["selected_restaurant_id"]
+        )
+    return resolved
+
+
 def _propose_tool_calls(
     intent: str, slots: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], str | None]:
@@ -160,6 +258,36 @@ async def run(state: AgentState, *, llm_service: LLMService) -> dict[str, Any]:
         extraction = IntentExtraction.model_validate(extraction)
 
     merged_slots = _merge_slots(existing_slots, extraction.entities.model_dump())
+    merged_slots = _resolve_restaurant_reference(user_message, merged_slots)
+    if merged_slots.get("_restaurant_ambiguous"):
+        names = merged_slots.pop("_restaurant_ambiguous")
+        return {
+            "intent": extraction.intent.value,
+            "slots": merged_slots,
+            "pending_clarification": f"I found multiple matching restaurants ({', '.join(names)}). Which one do you mean?",
+            "selected_tool_calls": [],
+            "safety_blocks": [],
+            "error": None,
+        }
+
+    # If user clearly asked for menu and we resolved a restaurant, prefer VIEW_MENU.
+    msg_lower = user_message.lower()
+    asks_menu = any(
+        k in msg_lower for k in ["menu", "dishes", "what do they have", "what does", "show items"]
+    )
+    if (
+        asks_menu
+        and merged_slots.get("restaurant_id")
+        and extraction.intent
+        in {IntentName.DISCOVER_RESTAURANTS, IntentName.VIEW_MENU, IntentName.UNKNOWN}
+    ):
+        extraction = extraction.model_copy(
+            update={
+                "intent": IntentName.VIEW_MENU,
+                "requires_clarification": False,
+                "missing_information": [],
+            }
+        )
     pending_allergy = dict((merged_slots.get("pending_allergy_check") or {}) or {})
     if pending_allergy.get("asked") and not pending_allergy.get("resolved"):
         ans = user_message.strip().lower()

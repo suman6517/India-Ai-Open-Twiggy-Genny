@@ -69,7 +69,7 @@ async def test_refresh_rotation_and_auth_failure_recovery() -> None:
     new_access = await svc.handle_mcp_auth_failure(sid)
     assert new_access == "acc2"
     assert fake.refresh_calls == 1
-    tokens = store.get_tokens(sid)
+    tokens = await store.get_tokens(sid)
     assert tokens is not None
     assert tokens[0] == "acc2"
     assert tokens[1] == "ref2"
@@ -86,7 +86,7 @@ async def test_refresh_failure_invalidates_session() -> None:
 
     new_access = await svc.handle_mcp_auth_failure(sid)
     assert new_access is None
-    assert store.get(sid) is None
+    assert await store.get(sid) is None
 
 
 @pytest.mark.asyncio
@@ -97,7 +97,7 @@ async def test_proactive_refresh_when_expiring() -> None:
     login = await svc.login({"email": "a@b.com", "password": "Password1!"})
     sid = login["session_token"]
     # force near-expiry
-    rec = store.get(sid)
+    rec = await store.get(sid)
     assert rec is not None
     rec.access_expires_at = datetime.now(UTC) + timedelta(seconds=5)
     token = await svc.get_access_token(sid)

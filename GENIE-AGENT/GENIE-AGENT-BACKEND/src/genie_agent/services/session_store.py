@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from threading import RLock
+from typing import Protocol
 from uuid import uuid4
 
 from genie_agent.services.session_crypto import SessionCrypto
@@ -25,6 +26,32 @@ class AuthSessionRecord:
     updated_at: datetime
 
 
+class SessionStoreProtocol(Protocol):
+    async def create(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        user_id: str | None,
+        session_type: str,
+        access_expires_at: datetime | None = None,
+        refresh_expires_at: datetime | None = None,
+    ) -> str: ...
+
+    async def get(self, session_id: str) -> AuthSessionRecord | None: ...
+    async def get_tokens(self, session_id: str) -> tuple[str, str | None] | None: ...
+    async def rotate_tokens(
+        self,
+        session_id: str,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        access_expires_at: datetime | None = None,
+        refresh_expires_at: datetime | None = None,
+    ) -> bool: ...
+    async def delete(self, session_id: str) -> None: ...
+
+
 class AuthSessionStore:
     """In-memory encrypted session store with atomic updates."""
 
@@ -34,7 +61,7 @@ class AuthSessionStore:
         self._sessions: dict[str, AuthSessionRecord] = {}
         self._lock = RLock()
 
-    def create(
+    async def create(
         self,
         *,
         access_token: str,
@@ -62,20 +89,20 @@ class AuthSessionStore:
             self._purge_expired_locked(now)
         return session_id
 
-    def get(self, session_id: str) -> AuthSessionRecord | None:
+    async def get(self, session_id: str) -> AuthSessionRecord | None:
         with self._lock:
             self._purge_expired_locked(datetime.now(UTC))
             rec = self._sessions.get(session_id)
             return rec
 
-    def get_tokens(self, session_id: str) -> tuple[str, str | None] | None:
-        rec = self.get(session_id)
+    async def get_tokens(self, session_id: str) -> tuple[str, str | None] | None:
+        rec = await self.get(session_id)
         if rec is None:
             return None
         refresh = self._crypto.decrypt(rec.refresh_token_enc) if rec.refresh_token_enc else None
         return self._crypto.decrypt(rec.access_token_enc), refresh
 
-    def rotate_tokens(
+    async def rotate_tokens(
         self,
         session_id: str,
         *,
@@ -99,7 +126,7 @@ class AuthSessionStore:
             self._sessions[session_id] = rec
             return True
 
-    def delete(self, session_id: str) -> None:
+    async def delete(self, session_id: str) -> None:
         with self._lock:
             self._sessions.pop(session_id, None)
 

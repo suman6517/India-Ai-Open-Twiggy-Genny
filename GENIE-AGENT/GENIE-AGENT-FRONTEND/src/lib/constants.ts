@@ -5,8 +5,8 @@ export const API_BASE_URL = (import.meta.env.VITE_GENIE_API_BASE_URL ?? "").repl
 
 export const ROUTES = {
   home: "/",
+  chat: "/chat",
   login: "/login",
   register: "/register",
   eval: "/eval",
-  chat: "/chat",
 } as const;

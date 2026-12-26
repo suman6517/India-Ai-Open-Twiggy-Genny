@@ -1,19 +1,25 @@
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter } from "react-router-dom";
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { ChatPage } from "@/pages/ChatPage";
 import { EvalSessionPage } from "@/pages/EvalSessionPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { RegisterPage } from "@/pages/RegisterPage";
+import { WelcomePage } from "@/pages/WelcomePage";
 import { ROUTES } from "@/lib/constants";
 
 export const router = createBrowserRouter([
   {
     path: ROUTES.home,
-    element: <ChatPage />,
+    element: <WelcomePage />,
   },
   {
     path: ROUTES.chat,
-    element: <Navigate to={ROUTES.home} replace />,
+    element: (
+      <ProtectedRoute>
+        <ChatPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: ROUTES.login,

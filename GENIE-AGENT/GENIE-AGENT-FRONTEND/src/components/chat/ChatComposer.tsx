@@ -24,9 +24,9 @@ export function ChatComposer({ value, onChange, onSend, disabled, isSending }: C
   const canSend = value.trim().length > 0 && !disabled && !isSending;
 
   return (
-    <div className="border-t border-border/70 bg-background/80 px-4 py-4 backdrop-blur-sm sm:px-6">
+    <div className="border-t border-border/70 bg-background/70 px-4 py-4 backdrop-blur-sm sm:px-6">
       <div className="mx-auto w-full max-w-3xl">
-        <div className="rounded-2xl border border-border bg-white/85 p-2 shadow-soft transition-shadow focus-within:shadow-card focus-within:ring-1 focus-within:ring-ring/20">
+        <div className="rounded-2xl border border-border bg-white/80 backdrop-blur-md p-2 shadow-soft transition-shadow focus-within:shadow-card focus-within:ring-1 focus-within:ring-ring/25">
           <Textarea
             ref={textareaRef}
             value={value}

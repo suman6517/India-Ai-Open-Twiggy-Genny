@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from genie_agent.services.session_store import AuthSessionStore
+from genie_agent.services.session_store import SessionStoreProtocol
 from genie_agent.services.spring_auth_client import SpringAuthClient, SpringAuthClientError
 
 
@@ -56,7 +56,9 @@ def _as_dict(value: Any) -> dict[str, Any]:
 class AuthService:
     """Owns Genie customer-facing sessions."""
 
-    def __init__(self, *, spring_client: SpringAuthClient, session_store: AuthSessionStore) -> None:
+    def __init__(
+        self, *, spring_client: SpringAuthClient, session_store: SessionStoreProtocol
+    ) -> None:
         self._spring = spring_client
         self._store = session_store
 
@@ -83,7 +85,7 @@ class AuthService:
         user_raw = data.get("user")
         user: dict[str, Any] | None = _as_dict(user_raw) if isinstance(user_raw, dict) else None
         user_id = str(user.get("id")) if user and user.get("id") else _decode_jwt_subject(access)
-        session_id = self._store.create(
+        session_id = await self._store.create(
             access_token=access,
             refresh_token=refresh,
             user_id=user_id,
@@ -130,7 +132,7 @@ class AuthService:
             else _decode_jwt_exp(access)
         )
         user_id = _decode_jwt_subject(access)
-        session_id = self._store.create(
+        session_id = await self._store.create(
             access_token=access,
             refresh_token=refresh_token,
             user_id=user_id,
@@ -145,8 +147,8 @@ class AuthService:
             "session_type": "evaluation",
         }
 
-    def get_session(self, session_id: str) -> AuthSessionView | None:
-        rec = self._store.get(session_id)
+    async def get_session(self, session_id: str) -> AuthSessionView | None:
+        rec = await self._store.get(session_id)
         if rec is None:
             return None
         return AuthSessionView(
@@ -158,10 +160,10 @@ class AuthService:
 
     async def get_access_token(self, session_id: str) -> str | None:
         """Return valid access token, refreshing when possible."""
-        rec = self._store.get(session_id)
+        rec = await self._store.get(session_id)
         if rec is None:
             return None
-        tokens = self._store.get_tokens(session_id)
+        tokens = await self._store.get_tokens(session_id)
         if tokens is None:
             return None
         access, refresh = tokens
@@ -180,13 +182,13 @@ class AuthService:
         try:
             body = await self._spring.refresh(refresh_token)
         except SpringAuthClientError:
-            self._store.delete(session_id)
+            await self._store.delete(session_id)
             return None
         data = _as_dict(body.get("data"))
         access = str(data.get("accessToken") or "")
         new_refresh = str(data.get("refreshToken") or "")
         if not access or not new_refresh:
-            self._store.delete(session_id)
+            await self._store.delete(session_id)
             return None
         expires_in = int(data.get("expiresIn") or 0)
         access_exp = (
@@ -194,7 +196,7 @@ class AuthService:
             if expires_in > 0
             else _decode_jwt_exp(access)
         )
-        ok = self._store.rotate_tokens(
+        ok = await self._store.rotate_tokens(
             session_id,
             access_token=access,
             refresh_token=new_refresh,
@@ -207,10 +209,10 @@ class AuthService:
 
     async def handle_mcp_auth_failure(self, session_id: str) -> str | None:
         """Retry path: refresh once after confirmed auth failure. Never for eval-only no-refresh."""
-        rec = self._store.get(session_id)
+        rec = await self._store.get(session_id)
         if rec is None:
             return None
-        tokens = self._store.get_tokens(session_id)
+        tokens = await self._store.get_tokens(session_id)
         if tokens is None:
             return None
         _, refresh = tokens
@@ -220,11 +222,11 @@ class AuthService:
         return await self._refresh_session(session_id, refresh)
 
     async def logout(self, session_id: str) -> None:
-        rec = self._store.get(session_id)
+        rec = await self._store.get(session_id)
         if rec is None:
             return
-        tokens = self._store.get_tokens(session_id)
-        self._store.delete(session_id)
+        tokens = await self._store.get_tokens(session_id)
+        await self._store.delete(session_id)
         if tokens is None:
             return
         access, refresh = tokens

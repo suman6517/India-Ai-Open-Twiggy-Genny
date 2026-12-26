@@ -51,4 +51,17 @@ class EvalTokenDisabledIntegrationTest {
                                 "budget", 500))))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    @DisplayName("Eval session endpoint is not exposed when eval is disabled")
+    void evalSession_disabled() throws Exception {
+        mockMvc.perform(post("/api/eval/session")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "diet", "veg",
+                                "allergens", java.util.List.of("PEANUT"),
+                                "city", "Bengaluru",
+                                "budget", 500))))
+                .andExpect(status().isUnauthorized());
+    }
 }
