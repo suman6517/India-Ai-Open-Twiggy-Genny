@@ -7,6 +7,7 @@ export type ChatResponse = {
   conversation_id: string;
   response: string;
   status: string;
+  structured_blocks?: unknown[];
 };
 
 export type ConversationSummary = {
@@ -22,6 +23,7 @@ export type ConversationMessage = {
   role: "user" | "assistant" | "system" | string;
   content: string;
   created_at?: string;
+  structured_blocks?: unknown[] | null;
 };
 
 export type ConversationDetail = {

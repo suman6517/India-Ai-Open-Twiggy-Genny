@@ -217,6 +217,94 @@ describe("Chat and conversations", () => {
     );
   });
 
+  it("renders structured blocks from chat response (real backend contract shape)", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage.mockResolvedValue({
+      conversation_id: "conv-1",
+      response: "Here are some options.",
+      status: "ok",
+      structured_blocks: [
+        {
+          type: "restaurants",
+          restaurants: [
+            { id: "r1", name: "Spice Garden", cuisine: "Indian", city: "Bengaluru", rating: 4.4, priceBand: 2, isOpen: true },
+          ],
+        },
+      ],
+    });
+
+    renderChat();
+    await user.type(screen.getByLabelText(/message genie/i), "Find restaurants");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("Here are some options.");
+    expect((await screen.findAllByText("Spice Garden")).length).toBeGreaterThan(0);
+  });
+
+  it("restores structured blocks when reopening a conversation from history", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.listConversations.mockResolvedValue([
+      { conversation_id: "conv-1", title: "Restaurant search", last_message_preview: "Here are some options" },
+    ]);
+    chatApiMocks.getConversation.mockResolvedValue({
+      conversation: { conversation_id: "conv-1", title: "Restaurant search" },
+      messages: [
+        { role: "user", content: "Find restaurants", created_at: "2026-01-01T00:00:00Z" },
+        {
+          role: "assistant",
+          content: "Here are some options.",
+          created_at: "2026-01-01T00:00:01Z",
+          structured_blocks: [
+            { type: "menu", restaurantName: "Spice Garden", dishes: [{ id: "d1", name: "Paneer Tikka", vegType: "VEG", price: 260, allergensDeclared: false, allergens: [] }] },
+          ],
+        },
+      ],
+    });
+
+    renderChat();
+    const convButtons = await screen.findAllByRole("button", { name: "Restaurant search" });
+    await user.click(convButtons[0]);
+
+    await screen.findByText("Here are some options.");
+    expect((await screen.findAllByText("Paneer Tikka")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/not declared/i)).toBeInTheDocument();
+  });
+
+  it("renders checkout preview block as preview-only (no place-order action)", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage.mockResolvedValue({
+      conversation_id: "conv-1",
+      response: "Here is your checkout preview.",
+      status: "ok",
+      structured_blocks: [
+        {
+          type: "checkout_preview",
+          preview: {
+            cartId: "c1",
+            addressId: "a1",
+            restaurantGroups: [{ restaurantId: "r1", restaurantName: "Spice Garden", items: [{ dishId: "d1", dishName: "Paneer Tikka", quantity: 1, lineTotal: 260 }] }],
+            itemTotal: 260,
+            deliveryFee: 30,
+            taxes: 20,
+            grandTotal: 310,
+            currency: "INR",
+            confirmationRequired: true,
+            confirmationId: "conf-1",
+          },
+        },
+      ],
+    });
+
+    renderChat();
+    await user.type(screen.getByLabelText(/message genie/i), "Checkout");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    await screen.findByText("Here is your checkout preview.");
+    expect(screen.getAllByText(/Checkout preview/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Preview only/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /place order/i })).not.toBeInTheDocument();
+  });
+
   it("keeps evaluator and customer session types separate (evaluator token used as-is)", async () => {
     const user = userEvent.setup();
     useAuthStore.setState({

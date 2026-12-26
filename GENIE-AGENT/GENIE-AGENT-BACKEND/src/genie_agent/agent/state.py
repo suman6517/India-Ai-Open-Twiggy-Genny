@@ -60,6 +60,7 @@ class ConversationSlots(BaseModel):
     allergens: list[str] = Field(default_factory=list)
     allergy_profile_known: bool = False
     pending_allergy_check: dict[str, Any] | None = None
+    pending_address_save: dict[str, Any] | None = None
     city: str | None = None
 
 

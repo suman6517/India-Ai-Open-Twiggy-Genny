@@ -204,7 +204,13 @@ export function ChatPage() {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === pendingId
-            ? { ...m, id: `assistant-${Date.now()}`, content: result.response, pending: false }
+            ? {
+                ...m,
+                id: `assistant-${Date.now()}`,
+                content: result.response,
+                pending: false,
+                structuredBlocks: result.structured_blocks ?? undefined,
+              }
             : m,
         ),
       );

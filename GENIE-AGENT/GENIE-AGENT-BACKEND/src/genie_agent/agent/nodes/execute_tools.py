@@ -280,6 +280,39 @@ async def run(
                 "confirmUpdate": True,
             }
 
+        if name == "create_address":
+            pending_addr = slots.get("pending_address_save") or {}
+            if not pending_addr.get("confirmed_intent"):
+                return {
+                    "selected_tool_calls": [],
+                    "tool_results": results,
+                    "safety_blocks": safety_blocks,
+                    "slots": slots,
+                    "response": "I can only save an address when you explicitly ask me to. Please say 'save address' and provide line1 and city.",
+                }
+            allowed = {
+                "line1",
+                "line2",
+                "city",
+                "state",
+                "postalCode",
+                "lat",
+                "lng",
+                "contactPhone",
+                "label",
+                "isDefault",
+            }
+            args = {k: v for k, v in (args or {}).items() if k in allowed}
+            missing_addr = [k for k in ("line1", "city") if not str(args.get(k) or "").strip()]
+            if missing_addr:
+                return {
+                    "selected_tool_calls": [],
+                    "tool_results": results,
+                    "safety_blocks": safety_blocks,
+                    "slots": slots,
+                    "pending_clarification": f"To save the address I need: {', '.join(missing_addr)}.",
+                }
+
         if name == "preview_order":
             address_id = str(args.get("addressId") or args.get("address_id") or "")
             if not address_id:

@@ -145,6 +145,61 @@ def _resolve_restaurant_reference(user_message: str, slots: dict[str, Any]) -> d
     return resolved
 
 
+def _is_explicit_address_save_intent(message: str) -> bool:
+    m = (message or "").lower()
+    action = any(
+        k in m
+        for k in [
+            "save address",
+            "add address",
+            "create address",
+            "store address",
+            "save my address",
+            "add my address",
+            "create my address",
+        ]
+    )
+    # avoid accidental triggers like "what is my address"
+    if "what" in m or "show" in m or "list" in m:
+        # but allow "show? no" - only block pure query forms
+        if not action:
+            return False
+        if m.strip().startswith(("show", "list", "what")):
+            return False
+    return action
+
+
+def _extract_address_fields(message: str) -> dict[str, Any]:
+    """Extract address fields only from explicit user-provided key:value patterns."""
+    text = message or ""
+    patterns = {
+        "line1": r"(?:line1|address line 1|address1)\s*[:=]\s*([^,\n]+)",
+        "line2": r"(?:line2|address line 2|address2)\s*[:=]\s*([^,\n]+)",
+        "city": r"(?:city)\s*[:=]\s*([^,\n]+)",
+        "state": r"(?:state)\s*[:=]\s*([^,\n]+)",
+        "postalCode": r"(?:postal\s*code|pincode|zip)\s*[:=]\s*([^,\n]+)",
+        "label": r"(?:label)\s*[:=]\s*([^,\n]+)",
+        "contactPhone": r"(?:contact\s*phone|phone)\s*[:=]\s*([^,\n]+)",
+    }
+    import re
+
+    out: dict[str, Any] = {}
+    for key, pat in patterns.items():
+        m = re.search(pat, text, flags=re.IGNORECASE)
+        if m:
+            val = m.group(1).strip().strip("\"'")
+            if val:
+                out[key] = val
+    # default flag only when explicitly stated
+    if re.search(
+        r"\b(make\s+default|default\s+address|is\s*default\s*[:=]\s*true|set\s+as\s+default)\b",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        out["isDefault"] = True
+    return out
+
+
 def _propose_tool_calls(
     intent: str, slots: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], str | None]:
@@ -363,6 +418,40 @@ async def run(state: AgentState, *, llm_service: LLMService) -> dict[str, Any]:
                 "response": "Thanks for clarifying. I won't add that allergen to your profile. I still cannot treat undeclared dish allergen information as safe.",
             }
         # if unrelated answer, fall through to normal extraction
+    # Explicit address save (non-idempotent mutation) - only on explicit user request.
+    if _is_explicit_address_save_intent(user_message):
+        addr_fields = _extract_address_fields(user_message)
+        required_missing = [
+            k for k in ("line1", "city") if not str(addr_fields.get(k) or "").strip()
+        ]
+        if required_missing:
+            merged_slots["pending_address_save"] = {"intent": True, "fields": addr_fields}
+            return {
+                "intent": extraction.intent.value,
+                "slots": merged_slots,
+                "pending_clarification": (
+                    "I can save that address, but I need the required field(s): "
+                    + ", ".join(required_missing)
+                    + ". Please provide them as 'line1: ... , city: ...' (optional: line2, state, postalCode, label, contactPhone)."
+                ),
+                "selected_tool_calls": [],
+                "safety_blocks": [],
+                "error": None,
+            }
+        merged_slots["pending_address_save"] = {
+            "intent": True,
+            "fields": addr_fields,
+            "confirmed_intent": True,
+        }
+        return {
+            "intent": extraction.intent.value,
+            "slots": merged_slots,
+            "pending_clarification": None,
+            "selected_tool_calls": [{"name": "create_address", "arguments": addr_fields}],
+            "safety_blocks": [],
+            "error": None,
+        }
+
     pending_raw = state.get("pending_confirmation") or {}
     pending_status = str((pending_raw or {}).get("status") or "")
     pending_cancel = state.get("pending_cancellation") or {}
