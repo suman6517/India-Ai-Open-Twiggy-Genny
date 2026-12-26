@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     mcp_timeout_seconds: int = Field(default=30, gt=0)
     mcp_connect_timeout_seconds: int = Field(default=10, gt=0)
 
+    spring_boot_base_url: str = Field(default="http://127.0.0.1:8080", min_length=1)
+    auth_session_encryption_key: str = Field(default="", repr=False)
+    auth_session_ttl_seconds: int = Field(default=86400, gt=0)
+
     database_url: str = Field(
         default="postgresql://genie_agent:replace-me@127.0.0.1:5432/genie_agent_state",
         min_length=1,

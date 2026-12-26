@@ -259,7 +259,11 @@ async def test_undeclared_allergens_blocked() -> None:
                 },
             }
         ],
-        "slots": {"dietary_preference": "VEG", "allergens": ["PEANUT"], "allergy_profile_known": True},
+        "slots": {
+            "dietary_preference": "VEG",
+            "allergens": ["PEANUT"],
+            "allergy_profile_known": True,
+        },
     }
     result = await execute_tools.run(state, mcp_client=client, config=_cfg())
     client.call_tool.assert_not_awaited()
