@@ -1,17 +1,22 @@
-"""Chat API schemas (scaffold)."""
+"""Chat API schemas."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ChatRequest(BaseModel):
-    """Incoming chat request (placeholder)."""
+    """Incoming chat request."""
 
-    conversation_id: str | None = None
-    message: str = Field(min_length=1)
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: str | None = Field(default=None, min_length=1)
+    message: str = Field(min_length=1, max_length=4000)
 
 
 class ChatResponse(BaseModel):
-    """Chat response (placeholder)."""
+    """Chat response."""
+
+    model_config = ConfigDict(extra="forbid")
 
     conversation_id: str
     message: str
+    status: str = "completed"
