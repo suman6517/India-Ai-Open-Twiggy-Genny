@@ -23,7 +23,8 @@ Scaffolding is complete in this phase. No dependencies installed and no full cha
 ## Phase 3 - LangGraph agent core
 - **Milestone A (done):** AgentState/messages reducer, confirmation/slot schemas, chat/conversation API schemas (no JWT in state).
 - **Milestone B (done):** configurable OpenAI LLM integration (`init_chat_model`), structured intent/entity extraction schema, LLM factory/service (DI), safe provider error mapping, prompt separated from logic.
-- **Milestone C+:** graph nodes/routing/compilation, MCP tool execution, guardrails, persistence, endpoints, tests.
+- **Milestone C (done):** LangGraph `StateGraph` with `understand -> (clarify|validate) -> validate -> respond -> END`; structured intent extraction, deterministic clarify/validate, grounded response generation, LLM failure handling, no MCP execution/mutations.
+- **Milestone D+:** MCP tool execution, guardrails enforcement, persistence/checkpointer, chat/conversation endpoints, SSE/tool activity.
 
 ## Phase 4 - Guardrails and confirmation
 - Deterministic diet/allergen/budget checks on tool inputs/results.
