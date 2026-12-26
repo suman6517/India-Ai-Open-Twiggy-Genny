@@ -27,9 +27,11 @@ class Settings(BaseSettings):
 
     llm_provider: str = Field(default="openai", min_length=1)
     llm_model: str = Field(default="gpt-4o-mini", min_length=1)
-    llm_api_key: str = Field(default="")
+    llm_api_key: str = Field(default="", repr=False)
+    llm_api_base_url: str | None = Field(default=None)
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_timeout_seconds: int = Field(default=30, gt=0)
+    llm_max_tokens: int = Field(default=800, gt=0)
 
     mcp_server_url: str = Field(default="http://127.0.0.1:8000/mcp", min_length=1)
     mcp_transport: str = Field(default="streamable_http", min_length=1)
