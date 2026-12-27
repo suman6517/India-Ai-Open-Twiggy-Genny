@@ -2,7 +2,8 @@ spring:
   application:
     name: twiggy-genie-backend
   datasource:
-    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:twiggy_genie}}
+    # Prefer explicit JDBC URL (Render/internal), then DB_URL, then host/port/name parts.
+    url: ${JDBC_DATABASE_URL:${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:twiggy_genie}}}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
@@ -15,7 +16,8 @@ spring:
     locations: classpath:db/migration
 
 server:
-  port: ${SERVER_PORT:8080}
+  # Render sets PORT; local/docker can use SERVER_PORT.
+  port: ${PORT:${SERVER_PORT:8080}}
 
 management:
   endpoints:
