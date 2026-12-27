@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from genie_agent.api.errors import register_exception_handlers
 from genie_agent.api.routes.auth import eval_router
@@ -102,6 +103,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Genie Agent Backend", version="0.1.0", lifespan=lifespan)
     app.state.settings = resolved
     register_exception_handlers(app)
+
+    origins = [o.strip() for o in resolved.cors_allow_origins.split(",") if o.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
     app.include_router(health_router)
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(eval_router, prefix="/api")
@@ -115,9 +126,11 @@ app = create_app()
 
 def run() -> None:
     """Run dev server."""
+    import os
+
     import uvicorn
 
     settings = get_settings()
-    uvicorn.run(
-        "genie_agent.main:app", host=settings.app_host, port=settings.app_port, reload=False
-    )
+    port = int(os.environ.get("PORT", str(settings.app_port)))
+    host = os.environ.get("APP_HOST", settings.app_host)
+    uvicorn.run("genie_agent.main:app", host=host, port=port, reload=False)

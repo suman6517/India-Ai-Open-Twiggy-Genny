@@ -17,7 +17,7 @@ COPY --from=build /app/data ./data/
 EXPOSE 10000
 
 ENV SERVER_PORT=10000
-# Render free tier is 512MB; leave room for metaspace/threads/native/OS.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60.0 -XX:InitialRAMPercentage=50.0 -XX:+UseSerialGC -XX:MaxMetaspaceSize=96m -Xss256k -XX:+ExitOnOutOfMemoryError"
+# Render free tier is 512MB; balance heap + metaspace + native/thread/OS overhead.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=45.0 -XX:InitialRAMPercentage=20.0 -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m -Xss256k -XX:+ExitOnOutOfMemoryError"
 
 ENTRYPOINT ["java", "-jar", "app.jar"]

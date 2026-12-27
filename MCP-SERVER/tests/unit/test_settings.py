@@ -9,7 +9,7 @@ from mcp_server.config.settings import Settings, load_settings
 def test_settings_defaults() -> None:
     settings = Settings(_env_file=None)
 
-    assert settings.host == "127.0.0.1"
+    assert settings.host == "0.0.0.0"
     assert settings.port == 8000
     assert settings.path == "/mcp"
     assert settings.stateless_http is False
@@ -65,3 +65,21 @@ def test_settings_load_backend_settings_from_environment(monkeypatch: pytest.Mon
     assert settings.backend_timeout_seconds == 5.5
     assert settings.backend_max_connections == 50
     assert settings.backend_max_keepalive_connections == 10
+
+
+def test_settings_supports_render_port_env_alias(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MCP_PORT", raising=False)
+    monkeypatch.setenv("PORT", "10000")
+
+    settings = load_settings()
+
+    assert settings.port == 10000
+
+
+def test_settings_supports_spring_boot_base_url_alias(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MCP_BACKEND_BASE_URL", raising=False)
+    monkeypatch.setenv("SPRING_BOOT_BASE_URL", "https://twiggy-backend.onrender.com")
+
+    settings = load_settings()
+
+    assert str(settings.backend_base_url) == "https://twiggy-backend.onrender.com/"

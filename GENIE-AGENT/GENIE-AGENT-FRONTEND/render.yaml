@@ -1,0 +1,14 @@
+# Render static site config (reference). Do not deploy automatically.
+services:
+  - type: web
+    name: genie-agent-frontend
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_GENIE_API_BASE_URL
+        sync: false # set in Render dashboard to https://<your-genie-agent>.onrender.com

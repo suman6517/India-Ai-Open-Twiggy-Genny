@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     app_host: str = Field(default="127.0.0.1", min_length=1)
     app_port: int = Field(default=8001, ge=1, le=65535)
     log_level: LogLevel = Field(default="INFO")
+    cors_allow_origins: str = Field(
+        default="http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+        min_length=1,
+    )
 
     llm_provider: str = Field(default="openai", min_length=1)
     llm_model: str = Field(default="gpt-4o-mini", min_length=1)

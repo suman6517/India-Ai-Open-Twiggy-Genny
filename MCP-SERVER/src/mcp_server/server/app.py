@@ -7,6 +7,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastmcp import FastMCP
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from mcp_server.clients.backend_client import BackendApiClient
 from mcp_server.config.settings import Settings
@@ -103,6 +105,13 @@ def create_mcp(settings: Settings) -> FastMCP:
         lifespan=lifespan,
         middleware=[AuthContextMiddleware()],
     )
+
+    @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
+    async def health_check(_request: Request) -> JSONResponse:
+        """Lightweight liveness endpoint for deployment platforms."""
+
+        return JSONResponse({"status": "ok", "service": SERVER_NAME})
+
     register_restaurant_tools(mcp)
     register_menu_tools(mcp)
     register_cart_tools(mcp)

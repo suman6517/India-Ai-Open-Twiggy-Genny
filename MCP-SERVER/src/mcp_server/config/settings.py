@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, HttpUrl, field_validator
+from pydantic import AliasChoices, Field, HttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"]
@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     """Runtime configuration for the MCP server.
 
     Environment variables use the ``MCP_`` prefix. For example, ``MCP_HOST``
-    configures the bind host.
+    configures the bind host. Deployment aliases are supported where noted.
     """
 
     model_config = SettingsConfigDict(
@@ -21,8 +21,18 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    host: str = Field(default="127.0.0.1", min_length=1, description="Host interface to bind.")
-    port: int = Field(default=8000, ge=1, le=65535, description="TCP port to bind.")
+    host: str = Field(
+        default="0.0.0.0",  # noqa: S104 - intended for container/Render deployment; override via MCP_HOST if needed
+        min_length=1,
+        description="Host interface to bind.",
+    )
+    port: int = Field(
+        default=8000,
+        ge=1,
+        le=65535,
+        validation_alias=AliasChoices("MCP_PORT", "PORT"),
+        description="TCP port to bind. Supports Render's PORT env var.",
+    )
     path: str = Field(default="/mcp", min_length=1, description="Streamable HTTP endpoint path.")
     stateless_http: bool = Field(
         default=False,
@@ -35,6 +45,7 @@ class Settings(BaseSettings):
     log_level: LogLevel = Field(default="INFO", description="Application log level.")
     backend_base_url: HttpUrl = Field(
         default=HttpUrl("http://127.0.0.1:8080"),
+        validation_alias=AliasChoices("MCP_BACKEND_BASE_URL", "SPRING_BOOT_BASE_URL"),
         description="Base URL for the Twiggy Genie Spring Boot backend.",
     )
     backend_timeout_seconds: float = Field(
