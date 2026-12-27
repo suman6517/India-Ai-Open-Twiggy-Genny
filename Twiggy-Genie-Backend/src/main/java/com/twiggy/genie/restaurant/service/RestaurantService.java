@@ -6,6 +6,7 @@ import com.twiggy.genie.exception.InvalidSearchParameterException;
 import com.twiggy.genie.exception.RestaurantNotFoundException;
 import com.twiggy.genie.repository.DishRepository;
 import com.twiggy.genie.repository.RestaurantRepository;
+import com.twiggy.genie.repository.RestaurantSpecifications;
 import com.twiggy.genie.restaurant.dto.request.RestaurantSearchRequest;
 import com.twiggy.genie.restaurant.dto.response.RestaurantDetailResponse;
 import com.twiggy.genie.restaurant.dto.response.RestaurantSummaryResponse;
@@ -47,23 +48,7 @@ public class RestaurantService {
         Sort sort = SearchSortResolver.resolve(request.sort(), SORTABLE_FIELDS, DEFAULT_SORT);
         java.time.LocalTime now = java.time.LocalTime.now(clock);
 
-        if (request.maxEtaMinutes() == null) {
-            Page<Restaurant> page = restaurantRepository.search(
-                    request.name(),
-                    request.city(),
-                    request.cuisine(),
-                    request.minRating(),
-                    request.priceBand() == null ? null : request.priceBand().shortValue(),
-                    request.isOpen(),
-                    now,
-                    request.veg(),
-                    PageRequest.of(request.page(), request.size(), sort));
-            return PageResponse.from(page.map(restaurantMapper::toSummary));
-        }
-
-        // ETA depends on distance from caller location + min available prep time.
-        // Dataset is small (120 restaurants), so we filter in-memory after DB pre-filtering.
-        List<Restaurant> candidates = restaurantRepository.searchAll(
+        var spec = RestaurantSpecifications.search(
                 request.name(),
                 request.city(),
                 request.cuisine(),
@@ -71,8 +56,16 @@ public class RestaurantService {
                 request.priceBand() == null ? null : request.priceBand().shortValue(),
                 request.isOpen(),
                 now,
-                request.veg(),
-                sort);
+                request.veg());
+
+        if (request.maxEtaMinutes() == null) {
+            Page<Restaurant> page = restaurantRepository.findAll(spec, PageRequest.of(request.page(), request.size(), sort));
+            return PageResponse.from(page.map(restaurantMapper::toSummary));
+        }
+
+        // ETA depends on distance from caller location + min available prep time.
+        // Dataset is small (120 restaurants), so we filter in-memory after DB pre-filtering.
+        List<Restaurant> candidates = restaurantRepository.findAll(spec, sort);
 
         List<String> ids = candidates.stream().map(Restaurant::getId).toList();
         Map<String, Integer> minPrepByRestaurant = new java.util.HashMap<>();
