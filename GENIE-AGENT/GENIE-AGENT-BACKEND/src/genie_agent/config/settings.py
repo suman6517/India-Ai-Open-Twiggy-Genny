@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     log_level: LogLevel = Field(default="INFO")
     cors_allow_origins: str = Field(
         default="http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
-        min_length=1,
+        min_length=0,
     )
 
     llm_provider: str = Field(default="openai", min_length=1)
