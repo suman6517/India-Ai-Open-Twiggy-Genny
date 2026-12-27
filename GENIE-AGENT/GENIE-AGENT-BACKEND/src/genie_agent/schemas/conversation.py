@@ -7,7 +7,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from genie_agent.schemas.interaction import PendingInteraction
 from genie_agent.schemas.structured_content import ChatStructuredBlock
+
+
+class InteractionSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    interaction_id: str = Field(min_length=1)
+    selected_option_id: str | None = None
+    selected_option_ids: list[str] = Field(default_factory=list)
+    form_values: dict[str, str] = Field(default_factory=dict)
+    quantity: int | None = None
 
 
 class ChatRequest(BaseModel):
@@ -15,6 +26,7 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: UUID | None = None
+    interaction_response: InteractionSubmission | None = None
 
 
 class ChatResponse(BaseModel):
@@ -24,6 +36,7 @@ class ChatResponse(BaseModel):
     response: str
     status: str = "ok"
     structured_blocks: list[ChatStructuredBlock] = Field(default_factory=list)
+    interaction: PendingInteraction | None = None
 
 
 class ConversationSummary(BaseModel):
@@ -44,6 +57,7 @@ class ConversationMessage(BaseModel):
     content: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     structured_blocks: list[ChatStructuredBlock] | None = None
+    interaction: PendingInteraction | None = None
 
 
 class ConversationDetail(BaseModel):

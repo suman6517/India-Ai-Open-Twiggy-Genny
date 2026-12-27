@@ -50,4 +50,27 @@ describe("ChatRichContent", () => {
     expect(normalizeStructuredBlocks({})).toEqual([]);
     expect(normalizeStructuredBlocks([{ type: "restaurants", restaurants: [{ id: "r1", name: "A" }] }, { type: "mystery" }])).toHaveLength(1);
   });
+
+  it("renders empty addresses state from a valid empty addresses block", () => {
+    render(<ChatRichContent blocks={[{ type: "addresses", addresses: [] }]} />);
+    expect(screen.getByText(/No saved addresses/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Saved addresses$/i)).toBeInTheDocument();
+  });
+
+  it("renders deleted address as read-only confirmation without action buttons", () => {
+    render(<ChatRichContent blocks={[{ type: "address_details", address: { id: "addr-1" }, deleted: true }]} />);
+    expect(screen.getByText(/Address deleted/i)).toBeInTheDocument();
+    expect(screen.getByText(/Address addr-1 was deleted/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /set default/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /use for this order/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /edit/i })).not.toBeInTheDocument();
+  });
+
+  it("renders non-deleted address_details with actions when composer is available", () => {
+    render(<ChatRichContent blocks={[{ type: "address_details", address: { id: "addr-2", label: "HOME", line1: "12 MG Road", city: "Bengaluru", isDefault: false } }]} onComposeInstruction={() => {}} />);
+    expect(screen.getByText(/12 MG Road/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /use for this order/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete/i })).toBeInTheDocument();
+  });
 });

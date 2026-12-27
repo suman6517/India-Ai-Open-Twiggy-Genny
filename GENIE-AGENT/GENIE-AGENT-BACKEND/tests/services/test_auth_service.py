@@ -114,6 +114,6 @@ async def test_eval_session_cannot_refresh_without_family() -> None:
     res = await svc.create_eval_session(
         {"diet": "VEG", "allergens": [], "city": "Bangalore", "budget": 300}
     )
-    sid = res["session_token"]
+    sid = res["token"]
     assert await svc.handle_mcp_auth_failure(sid) is None
     assert fake.refresh_calls == 0

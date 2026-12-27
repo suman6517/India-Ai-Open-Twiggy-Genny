@@ -79,6 +79,8 @@ class AgentState(TypedDict, total=False):
     pending_confirmation: dict[str, Any]
     pending_cancellation: dict[str, Any]
     pending_address_action: dict[str, Any]
+    pending_interaction: dict[str, Any] | None
+    interaction_response: dict[str, Any] | None
     user_confirmed_order: bool
     user_confirmed_cancellation: bool
     user_confirmed_address_action: bool

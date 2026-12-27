@@ -10,6 +10,7 @@ from genie_agent.api.errors import register_exception_handlers
 from genie_agent.api.routes.auth import eval_router
 from genie_agent.api.routes.auth import router as auth_router
 from genie_agent.api.routes.chat import router as chat_router
+from genie_agent.api.routes.cart import router as cart_router
 from genie_agent.api.routes.health import router as health_router
 from genie_agent.config.settings import Settings, get_settings
 from genie_agent.db.postgres import close_database_resources, create_database_resources
@@ -32,38 +33,59 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.session_store = None
     app.state.auth_service = None
-    if settings.auth_session_encryption_key:
-        crypto = SessionCrypto(settings.auth_session_encryption_key)
-        store = AuthSessionStore(crypto=crypto, ttl_seconds=settings.auth_session_ttl_seconds)
-        app.state.session_store = store
-        app.state.auth_service = AuthService(
-            spring_client=app.state.spring_auth_client, session_store=store
-        )
-
     app.state.db_resources = None
     app.state.db_pool = None
     app.state.checkpointer = None
-    if settings.db_init_on_startup:
-        db = await create_database_resources(settings)
-        app.state.db_resources = db
-        app.state.db_pool = db.pool
-        app.state.checkpointer = db.checkpointer
-        if settings.auth_session_encryption_key:
-            from genie_agent.db.repositories.auth_sessions import AuthSessionRepository
-            from genie_agent.services.db_session_store import DBSessionStore
 
-            crypto = SessionCrypto(settings.auth_session_encryption_key)
-            db_store = DBSessionStore(
-                pool=db.pool,
-                schema=settings.db_schema,
-                crypto=crypto,
-                ttl_seconds=settings.auth_session_ttl_seconds,
-                repository=AuthSessionRepository(schema=settings.db_schema),
-            )
-            app.state.session_store = db_store
-            app.state.auth_service = AuthService(
-                spring_client=app.state.spring_auth_client, session_store=db_store
-            )
+    # Default safe in-memory session store (used when DB is disabled or unavailable).
+    crypto = (
+        SessionCrypto(settings.auth_session_encryption_key)
+        if settings.auth_session_encryption_key
+        else None
+    )
+    if crypto is not None:
+        memory_store = AuthSessionStore(
+            crypto=crypto, ttl_seconds=settings.auth_session_ttl_seconds
+        )
+        app.state.session_store = memory_store
+        app.state.auth_service = AuthService(
+            spring_client=app.state.spring_auth_client, session_store=memory_store
+        )
+
+    if settings.db_init_on_startup:
+        try:
+            db = await create_database_resources(settings)
+            app.state.db_resources = db
+            app.state.db_pool = db.pool
+            app.state.checkpointer = db.checkpointer
+            if crypto is not None:
+                from genie_agent.db.repositories.auth_sessions import AuthSessionRepository
+                from genie_agent.services.db_session_store import DBSessionStore
+
+                db_store = DBSessionStore(
+                    pool=db.pool,
+                    schema=settings.db_schema,
+                    crypto=crypto,
+                    ttl_seconds=settings.auth_session_ttl_seconds,
+                    repository=AuthSessionRepository(schema=settings.db_schema),
+                )
+                app.state.session_store = db_store
+                app.state.auth_service = AuthService(
+                    spring_client=app.state.spring_auth_client, session_store=db_store
+                )
+        except Exception:
+            logger.exception("db_init_failed_falling_back_to_memory_checkpointer")
+            from langgraph.checkpoint.memory import MemorySaver
+
+            app.state.db_resources = None
+            app.state.db_pool = None
+            app.state.checkpointer = MemorySaver()
+            # Keep valid in-memory session store/auth service (already configured above).
+    else:
+        # DB disabled: in-process checkpointer only; never reference db resources.
+        from langgraph.checkpoint.memory import MemorySaver
+
+        app.state.checkpointer = MemorySaver()
 
     try:
         yield
@@ -84,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(eval_router, prefix="/api")
     app.include_router(chat_router, prefix="/api/v1")
+    app.include_router(cart_router, prefix="/api/v1")
     return app
 
 

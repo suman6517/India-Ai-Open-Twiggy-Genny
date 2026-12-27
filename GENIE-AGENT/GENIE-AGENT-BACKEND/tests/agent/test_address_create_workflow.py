@@ -244,6 +244,81 @@ async def test_update_requires_full_fields() -> None:
     assert "city" in (out.get("pending_clarification") or "").lower()
 
 
+
+@pytest.mark.asyncio
+async def test_natural_language_save_address_then_yes_creates_pending_action() -> None:
+    """Regression: reported bug where 'Save this address' + 'Yes' routed to cart."""
+    state = {
+        "user_message": (
+            "My address is Flat 302, ABC Apartments, Salt Lake Sector V, "
+            "Kolkata, West Bengal, 700091. Save this address."
+        ),
+        "messages": [],
+        "slots": {},
+    }
+    out = await understand.run(state, llm_service=FakeLLM())
+    assert out.get("pending_address_action", {}).get("action") == "create_address"
+    args = out["pending_address_action"]["args"]
+    assert args["city"] == "Kolkata"
+    assert args["state"] == "West Bengal"
+    assert args["postalCode"] == "700091"
+    assert "Flat 302" in args["line1"]
+    assert "yes" in (out.get("pending_clarification") or "").lower()
+    assert out.get("selected_tool_calls") == []
+
+    state2 = {
+        "user_message": "Yes",
+        "messages": [],
+        "slots": out.get("slots", {}),
+        "pending_address_action": out.get("pending_address_action"),
+    }
+    out2 = await understand.run(state2, llm_service=FakeLLM())
+    assert out2.get("selected_tool_calls") == [
+        {"name": "create_address", "arguments": out["pending_address_action"]["args"]}
+    ]
+    assert out2.get("user_confirmed_address_action") is True
+    names = [c["name"] for c in out2.get("selected_tool_calls", [])]
+    assert "preview_order" not in names
+    assert "view_cart" not in names
+
+
+@pytest.mark.asyncio
+async def test_natural_language_save_address_confirmation_executes_create_tool() -> None:
+    c = _client()
+    from genie_agent.mcp.client import MCPToolCallResult
+    c.call_tool = AsyncMock(
+        return_value=MCPToolCallResult(
+            name="create_address",
+            content=[],
+            structured_content={"id": "a1", "line1": "Flat 302", "city": "Kolkata"},
+            is_error=False,
+        )
+    )
+    pending = {
+        "action": "create_address",
+        "args": {
+            "line1": "Flat 302, ABC Apartments, Salt Lake Sector V, Kolkata, West Bengal, 700091",
+            "city": "Kolkata",
+            "state": "West Bengal",
+            "postalCode": "700091",
+        },
+        "summary": "Save address",
+    }
+    state = {
+        "selected_tool_calls": [{"name": "create_address", "arguments": pending["args"]}],
+        "tool_iterations": 0,
+        "tool_results": [],
+        "slots": {},
+        "pending_address_action": pending,
+        "user_confirmed_address_action": True,
+    }
+    out = await execute_tools.run(state, mcp_client=c, config=_cfg())
+    c.call_tool.assert_awaited_once()
+    assert out["tool_results"][-1]["name"] == "create_address"
+    assert out["tool_results"][-1].get("is_error") is not True
+    assert out["pending_address_action"] is None
+
+
 @pytest.mark.asyncio
 async def test_use_default_address_for_preview() -> None:
     slots = {

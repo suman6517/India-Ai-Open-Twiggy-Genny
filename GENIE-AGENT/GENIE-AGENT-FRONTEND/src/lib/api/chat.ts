@@ -12,6 +12,7 @@ export function sendChatMessage(
     body: {
       message: payload.message,
       conversation_id: payload.conversation_id ?? null,
+      ...(payload.interaction_response ? { interaction_response: payload.interaction_response } : {}),
     },
     signal,
   });

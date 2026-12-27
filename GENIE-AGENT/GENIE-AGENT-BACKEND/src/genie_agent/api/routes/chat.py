@@ -59,6 +59,9 @@ async def chat(request: Request, payload: ChatRequest, session: AuthSession) -> 
             user_id=session.user_id,
             message=payload.message,
             conversation_id=payload.conversation_id,
+            interaction_response=(
+                payload.interaction_response.model_dump() if payload.interaction_response else None
+            ),
         )
     except ConversationNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Conversation not found") from exc

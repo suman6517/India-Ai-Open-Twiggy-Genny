@@ -16,6 +16,9 @@ import { useAuthStore } from "@/stores/auth-store";
 import { chatKeys, useConversationQuery, useConversationsQuery, useDeleteConversationMutation } from "@/features/chat/useConversations";
 import { ChatRichContent } from "@/components/chat/ChatRichContent";
 import type { ConversationMessage } from "@/lib/types/chat";
+import type { InteractionSubmission, PendingInteraction } from "@/lib/types/interaction";
+import { InteractionRenderer } from "@/components/chat/InteractionRenderer";
+import type { InteractionSubmitPayload } from "@/components/chat/InteractionRenderer";
 
 type UiMessage = {
   id: string;
@@ -23,20 +26,49 @@ type UiMessage = {
   content: string;
   pending?: boolean;
   structuredBlocks?: unknown;
+  interaction?: PendingInteraction | null;
 };
 
 function toUiMessages(messages: ConversationMessage[]): UiMessage[] {
   return messages
     .filter((m) => m.role === "user" || m.role === "assistant")
     .map((m, index) => {
-      const maybe = m as ConversationMessage & { structured_blocks?: unknown; structuredBlocks?: unknown };
+      const maybe = m as ConversationMessage & { structured_blocks?: unknown; structuredBlocks?: unknown; interaction?: PendingInteraction | null };
       return {
         id: `${m.role}-${m.created_at ?? index}-${index}`,
         role: m.role as "user" | "assistant",
         content: m.content,
         structuredBlocks: maybe.structured_blocks ?? maybe.structuredBlocks,
+        interaction: maybe.interaction ?? null,
       };
     });
+}
+
+const ACTIVE_CONVERSATION_KEY = "genie_active_conversation_id";
+
+function activeConversationStorageKey(token: string | null | undefined): string {
+  // Scope by token to avoid cross-session/test leakage.
+  const suffix = token ? encodeURIComponent(token.slice(-24)) : "anon";
+  return `${ACTIVE_CONVERSATION_KEY}:${suffix}`;
+}
+
+function readStoredActiveConversationId(token: string | null | undefined): string | null {
+  try {
+    const v = sessionStorage.getItem(activeConversationStorageKey(token));
+    return v && v.trim() ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeActiveConversationId(token: string | null | undefined, id: string | null) {
+  try {
+    const key = activeConversationStorageKey(token);
+    if (id) sessionStorage.setItem(key, id);
+    else sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function ChatPage() {
@@ -47,11 +79,14 @@ export function ChatPage() {
   const token = session?.token ?? null;
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const restoreAttemptedRef = useRef(false);
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
+  const [lastFailedInteraction, setLastFailedInteraction] = useState<InteractionSubmission | null>(null);
+  const [submittedInteractionIds, setSubmittedInteractionIds] = useState<Record<string, true>>({});
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
@@ -59,13 +94,26 @@ export function ChatPage() {
 
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
-  }, [activeConversationId]);
+    if (restoreAttemptedRef.current || activeConversationId !== null) {
+      storeActiveConversationId(token, activeConversationId);
+    }
+  }, [activeConversationId, token]);
+
+  useEffect(() => {
+    if (!token || restoreAttemptedRef.current) return;
+    restoreAttemptedRef.current = true;
+    const stored = readStoredActiveConversationId(token);
+    if (stored) {
+      setActiveConversationId((prev) => prev ?? stored);
+    }
+  }, [token]);
 
   const conversationsQuery = useConversationsQuery(token);
   const conversationQuery = useConversationQuery(token, activeConversationId);
   const deleteMutation = useDeleteConversationMutation(token);
 
   const handleAuthError = () => {
+    storeActiveConversationId(token, null);
     clearSession();
     navigate(ROUTES.login, { replace: true });
   };
@@ -138,12 +186,16 @@ export function ChatPage() {
     setDraft("");
     setSendError(null);
     setLastFailedMessage(null);
+    setLastFailedInteraction(null);
+    setSubmittedInteractionIds({});
   };
 
   const handleSelectConversation = (id: string) => {
     if (id === activeConversationId) return;
     setSendError(null);
     setLastFailedMessage(null);
+    setLastFailedInteraction(null);
+    setSubmittedInteractionIds({});
     setDraft("");
     hydratedConversationIdRef.current = null;
     setActiveConversationId(id);
@@ -167,7 +219,7 @@ export function ChatPage() {
     }
   };
 
-  const actuallySend = async (text: string) => {
+  const actuallySend = async (text: string, interactionResponse?: InteractionSubmission | null) => {
     if (!token) {
       handleAuthError();
       return;
@@ -177,6 +229,7 @@ export function ChatPage() {
 
     setSendError(null);
     setLastFailedMessage(null);
+    setLastFailedInteraction(null);
     setIsSending(true);
 
     const userMessage: UiMessage = {
@@ -186,12 +239,13 @@ export function ChatPage() {
     };
     const pendingId = `assistant-pending-${Date.now()}`;
     setMessages((prev) => [...prev, userMessage, { id: pendingId, role: "assistant", content: "", pending: true }]);
-    setDraft("");
+    if (!interactionResponse) setDraft("");
 
     try {
       const result = await sendChatMessage(token, {
         message: trimmed,
         conversation_id: activeConversationId,
+        ...(interactionResponse ? { interaction_response: interactionResponse } : {}),
       });
 
       const nextConversationId = String(result.conversation_id);
@@ -210,6 +264,7 @@ export function ChatPage() {
                 content: result.response,
                 pending: false,
                 structuredBlocks: result.structured_blocks ?? undefined,
+                interaction: result.interaction ?? null,
               }
             : m,
         ),
@@ -225,6 +280,14 @@ export function ChatPage() {
       // Remove pending assistant bubble and keep the user message; allow retry.
       setMessages((prev) => prev.filter((m) => m.id !== pendingId));
       setLastFailedMessage(trimmed);
+      setLastFailedInteraction(interactionResponse ?? null);
+      if (interactionResponse?.interaction_id) {
+        setSubmittedInteractionIds((prev) => {
+          const next = { ...prev };
+          delete next[interactionResponse.interaction_id];
+          return next;
+        });
+      }
       if (err instanceof ApiError && err.status === 401) {
         handleAuthError();
         return;
@@ -252,10 +315,23 @@ export function ChatPage() {
     });
   };
 
+  const handleSubmitInstruction = (instruction: string) => {
+    if (isSending) return;
+    void actuallySend(instruction);
+  };
+
   const handleRetry = () => {
     if (lastFailedMessage) {
-      void actuallySend(lastFailedMessage);
+      void actuallySend(lastFailedMessage, lastFailedInteraction);
     }
+  };
+
+  const handleInteractionSubmit = (payload: InteractionSubmitPayload) => {
+    if (isSending) return;
+    const id = payload.interaction_response.interaction_id;
+    if (submittedInteractionIds[id]) return;
+    setSubmittedInteractionIds((prev) => ({ ...prev, [id]: true }));
+    void actuallySend(payload.message, payload.interaction_response);
   };
 
   const isLoadingConversation = conversationQuery.isLoading && Boolean(activeConversationId);
@@ -291,7 +367,9 @@ export function ChatPage() {
                 </div>
               )}
 
-              {messages.map((message) => (
+              {messages.map((message, idx) => {
+                const isLatestAssistant = message.role === "assistant" && idx === messages.length - 1;
+                return (
                 <div key={message.id} className={message.role === "user" ? "flex justify-end" : "flex justify-start"}>
                   <div
                     className={
@@ -317,14 +395,23 @@ export function ChatPage() {
                             <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
                           </div>
                         )}
-                        <ChatRichContent blocks={message.structuredBlocks} onComposeInstruction={handleComposeInstruction} />
+                        <ChatRichContent blocks={message.structuredBlocks} onComposeInstruction={handleComposeInstruction} onSubmitInstruction={handleSubmitInstruction} token={token} />
+                        {message.interaction && isLatestAssistant ? (
+                          <InteractionRenderer
+                            interaction={message.interaction}
+                            disabled={isSending}
+                            submitted={Boolean(submittedInteractionIds[message.interaction.interaction_id])}
+                            onSubmit={handleInteractionSubmit}
+                          />
+                        ) : null}
                       </>
                     ) : (
                       <p className="whitespace-pre-wrap">{message.content}</p>
                     )}
                   </div>
                 </div>
-              ))}
+              );
+              })}
 
               {sendError && (
                 <div className="flex items-start gap-3 rounded-2xl border border-[#F3D6D8] bg-[#FFF7F7] px-4 py-3 text-sm text-[#9F3A45]">

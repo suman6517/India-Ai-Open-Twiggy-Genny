@@ -85,18 +85,20 @@ describe("address components", () => {
     const onCancel = vi.fn();
     render(<AddressConfirmationDialog open title="Delete address" description="desc" instructionPreview="Please delete address addr-1." onConfirm={onConfirm} onCancel={onCancel} />);
     expect(screen.getByText(/Please delete address addr-1/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /send to genie/i }));
+    expect(screen.queryByRole("button", { name: /send to genie/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /continue in chat/i }));
     expect(onConfirm).toHaveBeenCalled();
     render(<AddressConfirmationDialog open title="X" description="d" instructionPreview="x" onConfirm={() => {}} onCancel={onCancel} />);
   });
 
-  it("management panel composes instruction after explicit send", async () => {
+  it("management panel composes instruction after explicit continue-in-chat action (does not send)", async () => {
     const user = userEvent.setup();
     const onCompose = vi.fn();
     render(<AddressManagementPanel addresses={[{ ...address, isDefault: false }]} onComposeInstruction={onCompose} />);
     await user.click(screen.getByRole("button", { name: /set default/i }));
     expect(screen.getByText(/Set default address/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /send to genie/i }));
+    expect(screen.queryByRole("button", { name: /send to genie/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /continue in chat/i }));
     expect(onCompose).toHaveBeenCalledWith("Please set address addr-1 as my default address.");
   });
 });
@@ -113,5 +115,10 @@ describe("address structured block normalization", () => {
     expect(blocks[0]).toMatchObject({ type: "addresses" });
     expect(blocks[1]).toMatchObject({ type: "address_details", address: { id: "addr-2" } });
     expect(blocks[2]).toMatchObject({ type: "address_details", deleted: true });
+  });
+
+  it("normalizes empty addresses block (for empty-state rendering)", () => {
+    const blocks = normalizeStructuredBlocks([{ type: "addresses", addresses: [] }]);
+    expect(blocks).toEqual([{ type: "addresses", addresses: [] }]);
   });
 });

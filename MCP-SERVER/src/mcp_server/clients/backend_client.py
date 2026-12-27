@@ -205,6 +205,14 @@ class BackendApiClient:
 
         return await self.get("/api/v1/cart", token=token)
 
+    async def update_cart_item(self, *, item_id: str, token: str, json: Mapping[str, Any]) -> Any:
+        """Update quantity for a cart item. Non-idempotent from caller perspective; do not auto-retry."""
+        return await self.put(f"/api/v1/cart/items/{item_id}", token=token, json=json)
+
+    async def remove_cart_item(self, *, item_id: str, token: str) -> Any:
+        """Remove a cart item. Non-idempotent; do not auto-retry on ambiguous failures."""
+        return await self.delete(f"/api/v1/cart/items/{item_id}", token=token)
+
     async def preview_checkout(
         self,
         *,

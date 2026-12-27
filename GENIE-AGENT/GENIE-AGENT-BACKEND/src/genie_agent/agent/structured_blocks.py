@@ -30,6 +30,7 @@ _ALLOWED_TOOLS = {
     "place_order",
     "get_order_details",
     "track_order",
+    "list_orders",
     "cancel_order",
     "list_addresses",
     "create_address",
@@ -108,6 +109,8 @@ def _blocks_for_tool(name: str, sc: dict[str, Any]) -> list[dict[str, Any]]:
         return _order_summary_blocks(sc)
     if name == "track_order":
         return _tracking_blocks(sc)
+    if name == "list_orders":
+        return _orders_list_blocks(sc)
     if name == "list_addresses":
         return _addresses_blocks(sc)
     if name in {"create_address", "update_address", "set_default_address", "delete_address"}:
@@ -208,18 +211,38 @@ def _preview_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _order_summary_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
-    order = _data(sc)
+    data = _data(sc)
+    if not isinstance(data, dict):
+        return []
+    # handle nested shapes: {order:{...}} or {data:{order:{...}}}
+    order = data
+    if not (data.get("orderId") or data.get("id")):
+        if isinstance(data.get("order"), dict):
+            order = data["order"]
+        elif isinstance(data.get("orderDetails"), dict):
+            order = data["orderDetails"]
     if not isinstance(order, dict):
         return []
     order_id = order.get("orderId") or order.get("id")
     if not isinstance(order_id, str) or not order_id:
+        # maybe the order is one level deeper (e.g. list_orders single result shape)
         return []
     normalized = dict(order)
     normalized["orderId"] = order_id
+    if "total" not in normalized and normalized.get("grandTotal") is not None:
+        normalized["total"] = normalized.get("grandTotal")
     try:
         o = OrderStatus.model_validate(normalized).model_dump(mode="json", exclude_none=True)
     except ValidationError:
-        return []
+        # minimal fallback for partial payloads
+        o = {"orderId": order_id}
+        for k in ("status", "restaurantName", "createdAt", "paymentStatus"):
+            if normalized.get(k) is not None:
+                o[k] = normalized.get(k)
+        if normalized.get("total") is not None:
+            o["total"] = normalized.get("total")
+        elif normalized.get("grandTotal") is not None:
+            o["total"] = normalized.get("grandTotal")
     return [{"type": "order_summary", "order": o}]
 
 
@@ -232,6 +255,68 @@ def _tracking_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
     except ValidationError:
         return []
     return [{"type": "order_tracking", "tracking": tr}]
+
+
+def _orders_list_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
+    data = _data(sc)
+    # MCP list_orders returns checkout-grouped history: {checkouts:[{orders:[...]}], ...}
+    raw_orders: list[dict[str, Any]] = []
+    checkouts = data.get("checkouts") if isinstance(data, dict) else None
+    if isinstance(checkouts, list):
+        for g in checkouts:
+            if not isinstance(g, dict):
+                continue
+            group_orders = g.get("orders")
+            if isinstance(group_orders, list):
+                for o in group_orders:
+                    if isinstance(o, dict):
+                        merged = dict(o)
+                        # carry group context when missing
+                        if merged.get("grandTotal") is None and g.get("grandTotal") is not None:
+                            merged["grandTotal"] = g.get("grandTotal")
+                        if not merged.get("createdAt") and g.get("createdAt"):
+                            merged["createdAt"] = g.get("createdAt")
+                        if not merged.get("checkoutId") and g.get("checkoutId"):
+                            merged["checkoutId"] = g.get("checkoutId")
+                        raw_orders.append(merged)
+    if not raw_orders:
+        items = data.get("orders") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            items = sc.get("orders") if isinstance(sc.get("orders"), list) else None
+        if isinstance(items, list):
+            raw_orders = [o for o in items if isinstance(o, dict)]
+    if not raw_orders:
+        # maybe single order object
+        if isinstance(data, dict) and (data.get("orderId") or data.get("id")):
+            raw_orders = [data]
+        else:
+            return []
+    blocks: list[dict[str, Any]] = []
+    for o in raw_orders:
+        order = dict(o)
+        oid = order.get("orderId") or order.get("id")
+        if not isinstance(oid, str) or not oid:
+            continue
+        order["orderId"] = oid
+        # normalize common fields
+        if "total" not in order and order.get("grandTotal") is not None:
+            order["total"] = order.get("grandTotal")
+        if "restaurantName" not in order and order.get("restaurantName") is None:
+            pass
+        try:
+            normalized = OrderStatus.model_validate(order).model_dump(mode="json", exclude_none=True)
+        except ValidationError:
+            # minimal fallback
+            normalized = {"orderId": oid}
+            for k in ("status", "restaurantName", "createdAt"):
+                if order.get(k) is not None:
+                    normalized[k] = order.get(k)
+            if order.get("total") is not None:
+                normalized["total"] = order["total"]
+            if order.get("itemCount") is not None:
+                normalized["itemCount"] = order["itemCount"]
+        blocks.append({"type": "order_summary", "order": normalized})
+    return blocks
 
 
 def _addresses_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
@@ -251,7 +336,10 @@ def _addresses_blocks(sc: dict[str, Any]) -> list[dict[str, Any]]:
             )
         except ValidationError:
             continue
-    if not addresses:
+    # Successful list_addresses may legitimately be empty; emit an empty block so
+    # the frontend can render its empty state. If items existed but none validated,
+    # suppress to avoid masking malformed data as "no addresses".
+    if not addresses and len(items) > 0:
         return []
     return [{"type": "addresses", "addresses": addresses}]
 

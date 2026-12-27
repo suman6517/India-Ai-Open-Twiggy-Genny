@@ -76,11 +76,13 @@ async def session_info(session_id: SessionID, svc: AuthSvc) -> SessionInfoRespon
     session = await svc.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
+    user = await svc.get_session_user(session_id)
     return SessionInfoResponse(
         authenticated=True,
         session_id=session.session_id,
         user_id=session.user_id,
         session_type=session.session_type,
+        user=user,
     )
 
 

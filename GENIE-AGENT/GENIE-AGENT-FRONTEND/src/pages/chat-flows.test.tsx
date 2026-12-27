@@ -328,8 +328,56 @@ describe("Chat and conversations", () => {
     expect(screen.getByText(/Default/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /delete/i }));
     expect(screen.getByRole("dialog", { name: /delete address/i })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /send to genie/i }));
+    expect(screen.queryByRole("button", { name: /send to genie/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /continue in chat/i }));
     expect(screen.getByLabelText(/message genie/i)).toHaveValue("Please delete address addr-1.");
+  });
+
+  it("submits structured interaction_response with same conversation id", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage
+      .mockResolvedValueOnce({
+        conversation_id: "conv-1",
+        response: "Which city?",
+        status: "ok",
+        structured_blocks: [],
+        interaction: { interaction_id: "int-1", kind: "single_select", prompt: "Choose a city", options: [{ id: "c1", label: "Bengaluru", value: "Bengaluru" }] },
+      })
+      .mockResolvedValueOnce({ conversation_id: "conv-1", response: "Great choice.", status: "ok", structured_blocks: [] });
+
+    renderChat();
+    await user.type(screen.getByLabelText(/message genie/i), "Find food");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+    await screen.findByText("Which city?");
+    await user.click(screen.getByRole("button", { name: "Bengaluru" }));
+
+    expect(chatApiMocks.sendChatMessage).toHaveBeenLastCalledWith(
+      "test-session-token",
+      { message: "Bengaluru", conversation_id: "conv-1", interaction_response: { interaction_id: "int-1", selected_option_id: "c1" } },
+    );
+  });
+
+  it("prevents duplicate interaction submission and handles backend rejection", async () => {
+    const user = userEvent.setup();
+    chatApiMocks.sendChatMessage
+      .mockResolvedValueOnce({
+        conversation_id: "conv-1",
+        response: "Confirm?",
+        status: "ok",
+        structured_blocks: [],
+        interaction: { interaction_id: "int-2", kind: "confirmation", prompt: "Confirm?", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] },
+      })
+      .mockRejectedValueOnce(new ApiError(409, "conflict", "Interaction expired"));
+
+    renderChat();
+    await user.type(screen.getByLabelText(/message genie/i), "Place order");
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+    expect((await screen.findAllByText("Confirm?")).length).toBeGreaterThan(0);
+    const yes = screen.getByRole("button", { name: /yes, confirm/i });
+    await user.click(yes);
+    await screen.findByText("Interaction expired");
+    // only the initial message + the one interaction submit were attempted
+    expect(chatApiMocks.sendChatMessage).toHaveBeenCalledTimes(2);
   });
 
   it("keeps evaluator and customer session types separate (evaluator token used as-is)", async () => {

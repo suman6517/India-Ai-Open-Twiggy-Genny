@@ -4,6 +4,8 @@ from __future__ import annotations
 
 MUTATION_TOOLS = {
     "add_to_cart",
+    "update_cart_item",
+    "remove_cart_item",
     "preview_order",
     "place_order",
     "cancel_order",

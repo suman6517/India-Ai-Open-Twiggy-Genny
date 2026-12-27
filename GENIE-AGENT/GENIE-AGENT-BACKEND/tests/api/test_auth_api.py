@@ -78,6 +78,9 @@ class FakeSpringAuthClient:
             }
         }
 
+    async def get_current_user(self, *, access_token: str) -> dict[str, Any]:
+        return {"data": {"id": "u1", "email": "a@b.com", "displayName": "A"}}
+
 
 @pytest.fixture()
 def client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, FakeSpringAuthClient, AuthService]:
@@ -107,13 +110,18 @@ def test_register_login_logout_session(
     assert "session_token" in body
     assert "refreshToken" not in body
     assert "accessToken" not in body
+    assert body.get("user") is not None
+    assert body["user"]["id"] == "u1"
+    assert body["user"]["email"] == "a@b.com"
 
     me = tc.get(
         "/api/v1/auth/session", headers={"Authorization": f"Bearer {body['session_token']}"}
     )
     assert me.status_code == 200
-    assert me.json()["authenticated"] is True
-    assert me.json()["session_type"] == "customer"
+    me_body = me.json()
+    assert me_body["authenticated"] is True
+    assert me_body["session_type"] == "customer"
+    assert me_body["user"]["id"] == "u1"
 
     out = tc.post(
         "/api/v1/auth/logout", headers={"Authorization": f"Bearer {body['session_token']}"}
@@ -138,8 +146,8 @@ def test_eval_token_fallback_compat(
     assert r.status_code == 200
     body = r.json()
     assert body["session_type"] == "evaluation"
-    assert "session_token" in body
-    assert "token" not in body
+    assert "token" in body
+    assert body["token"]
 
 
 def test_eval_session_prefers_new_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:

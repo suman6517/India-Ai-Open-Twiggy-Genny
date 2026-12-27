@@ -43,6 +43,36 @@ class ViewCartInput(StrictInputModel):
     """
 
 
+class UpdateCartItemInput(StrictInputModel):
+    """Input for updating a cart item quantity."""
+
+    itemId: str = Field(min_length=1)
+    quantity: StrictInt = Field(ge=1, le=999)
+
+    @field_validator("itemId", mode="before")
+    @classmethod
+    def normalize_item_id(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    def to_request_body(self) -> dict[str, int]:
+        return {"quantity": self.quantity}
+
+
+class RemoveCartItemInput(StrictInputModel):
+    """Input for removing a cart item."""
+
+    itemId: str = Field(min_length=1)
+
+    @field_validator("itemId", mode="before")
+    @classmethod
+    def normalize_item_id(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
 class CartItem(BaseModel):
     """A cart line item returned by the backend."""
 

@@ -11,9 +11,11 @@ import { normalizeStructuredBlocks } from "@/lib/types/chat-content";
 type Props = {
   blocks: unknown;
   onComposeInstruction?: (instruction: string) => void;
+  onSubmitInstruction?: (instruction: string) => void;
+  token?: string | null;
 };
 
-export function ChatRichContent({ blocks, onComposeInstruction }: Props) {
+export function ChatRichContent({ blocks, onComposeInstruction, onSubmitInstruction, token }: Props) {
   const safeBlocks = normalizeStructuredBlocks(blocks);
   if (safeBlocks.length === 0) return null;
 
@@ -31,9 +33,9 @@ export function ChatRichContent({ blocks, onComposeInstruction }: Props) {
           case "restaurant_details":
             return <RestaurantCard key={key} restaurant={block.restaurant} />;
           case "menu":
-            return <MenuSection key={key} title={block.restaurantName ? `Menu · ${block.restaurantName}` : "Menu"} dishes={block.dishes} />;
+            return <MenuSection key={key} title={block.restaurantName ? `Menu · ${block.restaurantName}` : "Menu"} dishes={block.dishes} onSubmitInstruction={onSubmitInstruction} />;
           case "cart":
-            return <CartSummary key={key} cart={block.cart} />;
+            return <CartSummary key={key} cart={block.cart} onComposeInstruction={onComposeInstruction} onSubmitInstruction={onSubmitInstruction} token={token} />;
           case "checkout_preview":
             return <CheckoutPreviewCard key={key} preview={block.preview} />;
           case "order_summary":
@@ -46,16 +48,26 @@ export function ChatRichContent({ blocks, onComposeInstruction }: Props) {
                 key={key}
                 addresses={block.addresses}
                 onComposeInstruction={onComposeInstruction ?? (() => {})}
+                onSubmitInstruction={onSubmitInstruction}
               />
             );
           case "address_details":
+            if (block.deleted) {
+              return (
+                <div key={key} className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-3 text-sm text-[#991B1B]" role="status">
+                  <p className="font-medium">Address deleted</p>
+                  <p className="mt-1 text-xs text-[#B42318]">Address {block.address.id} was deleted. No further actions are available for this address.</p>
+                </div>
+              );
+            }
             return (
-              <div key={key} className="space-y-3">
-                {block.deleted ? (
-                  <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-sm text-[#991B1B]">Address {block.address.id} was deleted.</div>
-                ) : null}
-                <AddressCard address={block.address} onSelectForCheckout={onComposeInstruction ? (a) => onComposeInstruction(`Please use address ${a.id} for this checkout.`) : undefined} onSetDefault={onComposeInstruction ? (a) => onComposeInstruction(`Please set address ${a.id} as my default address.`) : undefined} onDelete={onComposeInstruction ? (a) => onComposeInstruction(`Please delete address ${a.id}.`) : undefined} />
-              </div>
+              <AddressCard
+                key={key}
+                address={block.address}
+                onSelectForCheckout={(onSubmitInstruction ?? onComposeInstruction) ? (a) => (onSubmitInstruction ?? onComposeInstruction)!(`Use address ${a.id} for checkout preview.`) : undefined}
+                onSetDefault={(onSubmitInstruction ?? onComposeInstruction) ? (a) => (onSubmitInstruction ?? onComposeInstruction)!(`Please set address ${a.id} as my default address.`) : undefined}
+                onDelete={onComposeInstruction ? (a) => onComposeInstruction(`Please delete address ${a.id}.`) : undefined}
+              />
             );
           default:
             return null;

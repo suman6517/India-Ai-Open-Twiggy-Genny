@@ -39,6 +39,7 @@ export type SessionInfoResponse = {
   session_id?: string | null;
   user_id?: string | null;
   session_type?: string | null;
+  user?: User | null;
 };
 
 export type EvalTokenRequest = {
@@ -49,7 +50,8 @@ export type EvalTokenRequest = {
 };
 
 export type EvalSessionResponse = {
-  session_token: string;
+  token?: string;
+  session_token?: string; // backward compat
   token_type: string;
   expires_in?: number | null;
   session_type: string;

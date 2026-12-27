@@ -19,6 +19,71 @@ def normalize_allergens(values: list[str] | None) -> set[str]:
     }
 
 
+def _dish_declared(dish: dict[str, Any]) -> bool | None:
+    declared = dish.get("allergensDeclared")
+    if declared is None:
+        declared = dish.get("allergens_declared")
+    if isinstance(declared, bool):
+        return declared
+    return None
+
+
+def _dish_allergens(dish: dict[str, Any]) -> set[str]:
+    raw = dish.get("allergens") or []
+    if not isinstance(raw, list):
+        raw = []
+    return {normalize_allergen(str(a)) for a in raw if str(a).strip() and normalize_allergen(str(a)) in SUPPORTED_ALLERGENS}
+
+
+def classify_dish_for_allergies(
+    user_allergens: list[str] | None,
+    dish: dict[str, Any],
+    *,
+    profile_known: bool,
+) -> dict[str, Any]:
+    """Deterministic allergy classification for one dish.
+
+    Statuses:
+    - ALLOWED: allergens declared and no declared conflict with known profile.
+    - BLOCKED_DECLARED_CONFLICT: declared allergens conflict with known profile.
+    - BLOCKED_UNDECLARED: allergen info undeclared/unknown; cannot be treated as safe.
+    - UNKNOWN_PROFILE: user allergy profile is not known; cannot make a safety claim.
+
+    Jain/veg/diet fields are intentionally ignored.
+    """
+    if not profile_known:
+        return {
+            "status": "UNKNOWN_PROFILE",
+            "reason": "Your allergy profile is not known, so this dish cannot be confirmed safe for your account.",
+            "conflicts": [],
+        }
+
+    user = normalize_allergens(user_allergens)
+    declared = _dish_declared(dish)
+    if declared is False or declared is None:
+        # Missing/undeclared allergen info is unsafe for personalized safety claims.
+        return {
+            "status": "BLOCKED_UNDECLARED",
+            "reason": "Allergen information is undeclared/unknown; cannot confirm safety for your account allergies.",
+            "conflicts": [],
+        }
+
+    dish_allergens = _dish_allergens(dish)
+    conflicts = sorted(user.intersection(dish_allergens))
+    if conflicts:
+        return {
+            "status": "BLOCKED_DECLARED_CONFLICT",
+            "reason": "Contains declared allergens that conflict with your account allergy profile: " + ", ".join(conflicts) + ".",
+            "conflicts": conflicts,
+        }
+
+    return {
+        "status": "ALLOWED",
+        "reason": "Declared allergens do not conflict with your account allergy profile.",
+        "conflicts": [],
+    }
+
+
 def check_dish_allergens(
     user_allergens: list[str] | None,
     dish: dict[str, Any],
@@ -26,28 +91,21 @@ def check_dish_allergens(
     """Return (safe, reason). Unknown/undeclared allergen info is unsafe."""
     user = normalize_allergens(user_allergens)
     if not user:
-        # still need declaration check when we are making safety claims? no user allergens.
-        declared = dish.get("allergensDeclared")
-        if declared is None:
-            declared = dish.get("allergens_declared")
+        # No known user allergens. Still do not claim safety when undeclared.
+        declared = _dish_declared(dish)
         if declared is False:
             return False, "Dish allergen information is undeclared; cannot confirm safety."
         return True, None
 
-    declared = dish.get("allergensDeclared")
-    if declared is None:
-        declared = dish.get("allergens_declared")
-    if declared is False:
+    declared = _dish_declared(dish)
+    if declared is False or declared is None:
         return (
             False,
             "Dish allergen information is undeclared; cannot confirm it is safe "
             "for your allergies.",
         )
 
-    dish_allergens_raw = dish.get("allergens") or []
-    if not isinstance(dish_allergens_raw, list):
-        dish_allergens_raw = []
-    dish_allergens = {normalize_allergen(str(a)) for a in dish_allergens_raw if str(a).strip()}
+    dish_allergens = _dish_allergens(dish)
     conflicts = sorted(user.intersection(dish_allergens))
     if conflicts:
         return (

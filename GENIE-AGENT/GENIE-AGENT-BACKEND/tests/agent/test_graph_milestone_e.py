@@ -202,7 +202,7 @@ async def test_cart_change_invalidates_confirmation() -> None:
                 },
             }
         ],
-        "slots": {"dietary_preference": "VEG", "allergens": []},
+        "slots": {"dietary_preference": "VEG", "allergens": [], "allergy_profile_known": True},
         "pending_confirmation": pending,
     }
     result = await execute_tools.run(state, mcp_client=client, config=_cfg())

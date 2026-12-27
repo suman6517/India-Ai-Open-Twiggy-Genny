@@ -73,7 +73,7 @@ async def test_restaurant_discovery_intent_routes_to_respond() -> None:
         }
     )
     assert result["intent"] == "discover_restaurants"
-    assert result["slots"]["city"] == "Bangalore"
+    assert result["slots"]["city"] == "Bengaluru"
     assert result["pending_clarification"] is None
     assert "Bangalore" in result["response"]
 

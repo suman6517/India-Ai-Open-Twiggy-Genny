@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from dataclasses import dataclass
@@ -61,6 +62,16 @@ class AuthService:
     ) -> None:
         self._spring = spring_client
         self._store = session_store
+        self._refresh_locks: dict[str, asyncio.Lock] = {}
+        self._refresh_locks_guard = asyncio.Lock()
+
+    async def _lock_for(self, session_id: str) -> asyncio.Lock:
+        async with self._refresh_locks_guard:
+            lock = self._refresh_locks.get(session_id)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._refresh_locks[session_id] = lock
+            return lock
 
     async def register(self, payload: dict[str, Any]) -> dict[str, Any]:
         body = await self._spring.register(payload)
@@ -84,7 +95,27 @@ class AuthService:
         # refresh token opaque; no expiry exposed. keep unknown.
         user_raw = data.get("user")
         user: dict[str, Any] | None = _as_dict(user_raw) if isinstance(user_raw, dict) else None
+        if user is None:
+            # Spring Boot login response currently omits user profile; fetch the
+            # authenticated customer from the authoritative /users/me endpoint.
+            try:
+                me_body = await self._spring.get_current_user(access_token=access)
+                me_data = _as_dict(me_body.get("data"))
+                if me_data.get("id"):
+                    user = me_data
+            except SpringAuthClientError:
+                # Fallback to minimal identity from JWT subject; never fabricate.
+                subject = _decode_jwt_subject(access)
+                if subject:
+                    user = {"id": subject}
         user_id = str(user.get("id")) if user and user.get("id") else _decode_jwt_subject(access)
+        if not user_id:
+            raise SpringAuthClientError(
+                "Login succeeded but customer identity could not be resolved.",
+                code="auth_invalid_response",
+            )
+        if user is None:
+            user = {"id": user_id}
         session_id = await self._store.create(
             access_token=access,
             refresh_token=refresh,
@@ -141,7 +172,7 @@ class AuthService:
             refresh_expires_at=None,
         )
         return {
-            "session_token": session_id,
+            "token": session_id,
             "token_type": data.get("tokenType", "Bearer"),
             "expires_in": expires_in_int,
             "session_type": "evaluation",
@@ -157,6 +188,23 @@ class AuthService:
             session_type=rec.session_type,
             access_expires_at=rec.access_expires_at,
         )
+
+    async def get_session_user(self, session_id: str) -> dict[str, Any] | None:
+        """Return authenticated customer profile for a valid session."""
+        rec = await self._store.get(session_id)
+        if rec is None:
+            return None
+        access = await self.get_access_token(session_id)
+        if not access:
+            return {"id": rec.user_id} if rec.user_id else None
+        try:
+            me_body = await self._spring.get_current_user(access_token=access)
+            me_data = _as_dict(me_body.get("data"))
+            if me_data.get("id"):
+                return me_data
+        except SpringAuthClientError:
+            pass
+        return {"id": rec.user_id} if rec.user_id else None
 
     async def get_access_token(self, session_id: str) -> str | None:
         """Return valid access token, refreshing when possible."""
@@ -174,8 +222,20 @@ class AuthService:
             and rec.access_expires_at
             and rec.access_expires_at <= datetime.now(UTC) + timedelta(seconds=30)
         ):
-            refreshed = await self._refresh_session(session_id, refresh)
-            return refreshed if refreshed else None
+            lock = await self._lock_for(session_id)
+            async with lock:
+                # Re-read after waiting: another request may have refreshed already.
+                rec2 = await self._store.get(session_id)
+                tokens2 = await self._store.get_tokens(session_id)
+                if rec2 is None or tokens2 is None:
+                    return None
+                access2, refresh2 = tokens2
+                if rec2.access_expires_at and rec2.access_expires_at > datetime.now(UTC) + timedelta(seconds=30):
+                    return access2
+                if not refresh2:
+                    return access2
+                refreshed = await self._refresh_session(session_id, refresh2)
+                return refreshed if refreshed else None
         return access
 
     async def _refresh_session(self, session_id: str, refresh_token: str) -> str | None:
@@ -219,7 +279,19 @@ class AuthService:
         if not refresh:
             # Evaluation token cannot be refreshed unless refresh family exists.
             return None
-        return await self._refresh_session(session_id, refresh)
+        lock = await self._lock_for(session_id)
+        async with lock:
+            tokens2 = await self._store.get_tokens(session_id)
+            if tokens2 is None:
+                return None
+            current_access, refresh2 = tokens2
+            # If another request already refreshed, reuse current access token.
+            # (Caller got 401 with old token; current may be newer.)
+            if refresh2 and refresh2 != refresh:
+                return current_access
+            if not refresh2:
+                return None
+            return await self._refresh_session(session_id, refresh2)
 
     async def logout(self, session_id: str) -> None:
         rec = await self._store.get(session_id)

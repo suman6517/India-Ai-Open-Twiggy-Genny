@@ -66,8 +66,10 @@ export function EvalSessionPage() {
         city: values.city.trim(),
         budget: values.budget,
       });
+      const token = result.token ?? result.session_token;
+      if (!token) throw new Error("Missing evaluation token");
       setSession({
-        token: result.session_token,
+        token,
         user: existingSession?.user ?? null,
         sessionType: "evaluation",
         expiresIn: result.expires_in ?? null,

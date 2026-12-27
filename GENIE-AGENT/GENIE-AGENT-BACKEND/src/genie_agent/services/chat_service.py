@@ -39,6 +39,7 @@ class ChatService:
         user_id: str,
         message: str,
         conversation_id: UUID | None = None,
+        interaction_response: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if conversation_id is None:
             conv = await self._conversations.create(
@@ -65,6 +66,7 @@ class ChatService:
             "conversation_id": str(conversation_id),
             "user_id": user_id,
             "user_message": message,
+            "interaction_response": interaction_response,
             # Current-turn scoped output fields (preserve slots/pending confirmations)
             "tool_results": [],
             "selected_tool_calls": [],
@@ -86,6 +88,9 @@ class ChatService:
         structured_blocks = map_tool_results_to_structured_blocks(
             list(result.get("tool_results") or [])
         )
+        interaction = result.get("pending_interaction")
+        if isinstance(interaction, dict):
+            interaction = {k: v for k, v in interaction.items() if k != "pending_action"}
         await self._conversations.append_message(
             conversation_id=conversation_id,
             user_id=user_id,
@@ -98,4 +103,5 @@ class ChatService:
             "response": response,
             "status": "ok",
             "structured_blocks": structured_blocks,
+            "interaction": interaction,
         }

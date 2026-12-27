@@ -47,10 +47,11 @@ type Props = {
   addresses: Address[];
   selectedAddressId?: string | null;
   onComposeInstruction: (instruction: string) => void;
+  onSubmitInstruction?: (instruction: string) => void;
   mode?: "manage" | "checkout";
 };
 
-export function AddressManagementPanel({ addresses, selectedAddressId, onComposeInstruction, mode = "manage" }: Props) {
+export function AddressManagementPanel({ addresses, selectedAddressId, onComposeInstruction, onSubmitInstruction, mode = "manage" }: Props) {
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<Address | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -60,7 +61,12 @@ export function AddressManagementPanel({ addresses, selectedAddressId, onCompose
 
   function confirmPending() {
     if (!pending) return;
-    onComposeInstruction(pending.instruction);
+    // select_checkout should be a single direct action; others compose for review.
+    if (pending.kind === "select_checkout" && onSubmitInstruction) {
+      onSubmitInstruction(pending.instruction);
+    } else {
+      onComposeInstruction(pending.instruction);
+    }
     setPending(null);
     setShowAdd(false);
     setEditing(null);
@@ -112,9 +118,9 @@ export function AddressManagementPanel({ addresses, selectedAddressId, onCompose
       <AddressConfirmationDialog
         open={pending !== null}
         title={pending?.kind === "delete" ? "Delete address" : pending?.kind === "set_default" ? "Set default address" : pending?.kind === "select_checkout" ? "Use address for this checkout" : pending?.kind === "update" ? "Update address" : "Add new address"}
-        description={pending?.kind === "select_checkout" ? "This selects the address for the current checkout only. Your default address will not change." : "Review the instruction below. Genie will ask you to confirm before making the change."}
+        description={pending?.kind === "select_checkout" ? "This adds an instruction to chat to use this address for the current checkout only. Your default address will not change. Genie will ask for explicit confirmation before taking action." : "Review the instruction below. This will add it to the chat composer; you still need to send it, and Genie will ask for explicit confirmation before making the change."}
         instructionPreview={pending?.instruction ?? ""}
-        confirmLabel="Send to Genie"
+        confirmLabel="Continue in chat"
         onCancel={() => setPending(null)}
         onConfirm={confirmPending}
       />

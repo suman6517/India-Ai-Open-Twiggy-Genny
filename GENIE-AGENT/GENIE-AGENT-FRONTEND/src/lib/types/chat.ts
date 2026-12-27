@@ -1,6 +1,9 @@
+import type { InteractionSubmission, PendingInteraction } from "@/lib/types/interaction";
+
 export type ChatRequest = {
   message: string;
   conversation_id?: string | null;
+  interaction_response?: InteractionSubmission | null;
 };
 
 export type ChatResponse = {
@@ -8,6 +11,7 @@ export type ChatResponse = {
   response: string;
   status: string;
   structured_blocks?: unknown[];
+  interaction?: PendingInteraction | null;
 };
 
 export type ConversationSummary = {
@@ -24,6 +28,7 @@ export type ConversationMessage = {
   content: string;
   created_at?: string;
   structured_blocks?: unknown[] | null;
+  interaction?: PendingInteraction | null;
 };
 
 export type ConversationDetail = {

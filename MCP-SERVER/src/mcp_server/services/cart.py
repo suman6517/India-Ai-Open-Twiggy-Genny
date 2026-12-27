@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from mcp_server.clients.backend_client import BackendApiClient
-from mcp_server.schemas.cart import AddToCartInput, CartOutput, ViewCartInput
+from mcp_server.schemas.cart import AddToCartInput, CartOutput, RemoveCartItemInput, UpdateCartItemInput, ViewCartInput
 from mcp_server.services._response import unwrap_api_data
 
 
@@ -64,4 +64,18 @@ class CartService:
         data = unwrap_api_data(payload, context="view cart")
         if not isinstance(data, dict):
             raise TypeError("view cart response data must be an object")
+        return _cart_output_from_data(data)
+
+    async def update_cart_item(self, *, client: BackendApiClient, token: str, request: UpdateCartItemInput) -> CartOutput:
+        payload = await client.update_cart_item(item_id=request.itemId, token=token, json=request.to_request_body())
+        data = unwrap_api_data(payload, context="update cart item")
+        if not isinstance(data, dict):
+            raise TypeError("update cart item response data must be an object")
+        return _cart_output_from_data(data)
+
+    async def remove_cart_item(self, *, client: BackendApiClient, token: str, request: RemoveCartItemInput) -> CartOutput:
+        payload = await client.remove_cart_item(item_id=request.itemId, token=token)
+        data = unwrap_api_data(payload, context="remove cart item")
+        if not isinstance(data, dict):
+            raise TypeError("remove cart item response data must be an object")
         return _cart_output_from_data(data)

@@ -118,3 +118,11 @@ class SpringAuthClient:
     async def eval_session(self, payload: dict[str, Any]) -> dict[str, Any]:
         # New endpoint when available; caller handles 404/fallback.
         return await self._request("POST", "/api/eval/session", json=payload, expected={200, 201})
+
+    async def get_current_user(self, *, access_token: str) -> dict[str, Any]:
+        return await self._request(
+            "GET",
+            "/api/v1/users/me",
+            headers={"Authorization": f"Bearer {access_token}"},
+            expected={200},
+        )

@@ -53,6 +53,7 @@ class SessionInfoResponse(BaseModel):
     session_id: str | None = None
     user_id: str | None = None
     session_type: str | None = None
+    user: dict[str, object] | None = None
 
 
 class EvalTokenRequest(BaseModel):
@@ -67,7 +68,7 @@ class EvalTokenRequest(BaseModel):
 class EvalSessionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    session_token: str
+    token: str
     token_type: str = "Bearer"  # noqa: S105
     expires_in: int | None = None
     session_type: str = "evaluation"

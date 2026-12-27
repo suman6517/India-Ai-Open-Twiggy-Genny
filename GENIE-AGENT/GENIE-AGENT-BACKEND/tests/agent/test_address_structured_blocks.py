@@ -114,6 +114,45 @@ def test_malformed_address_result_ignored() -> None:
     )
 
 
+def test_list_addresses_empty_list_emits_empty_addresses_block() -> None:
+    blocks = map_tool_results_to_structured_blocks(
+        [
+            {
+                "name": "list_addresses",
+                "is_error": False,
+                "structured_content": {"addresses": [], "totalAddresses": 0},
+            }
+        ]
+    )
+    assert blocks == [{"type": "addresses", "addresses": []}]
+
+
+def test_list_addresses_empty_list_in_data_wrapper_emits_empty_block() -> None:
+    blocks = map_tool_results_to_structured_blocks(
+        [
+            {
+                "name": "list_addresses",
+                "is_error": False,
+                "structured_content": {"data": {"addresses": []}},
+            }
+        ]
+    )
+    assert blocks == [{"type": "addresses", "addresses": []}]
+
+
+def test_list_addresses_error_does_not_emit_empty_addresses_block() -> None:
+    blocks = map_tool_results_to_structured_blocks(
+        [
+            {
+                "name": "list_addresses",
+                "is_error": True,
+                "structured_content": {"addresses": []},
+            }
+        ]
+    )
+    assert blocks == []
+
+
 def test_multiple_tool_calls_preserve_address_and_preview() -> None:
     blocks = map_tool_results_to_structured_blocks(
         [
